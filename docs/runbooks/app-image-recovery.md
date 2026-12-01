@@ -13,9 +13,9 @@
 첫 설치에서는 앱 Application이 없으므로 image-only로 먼저 이미지를 확보한다. 등록 결과의 태그를 별도 GitOps 변경으로 검토·main 반영하고, ECR digest를 확인한 다음 앱을 설치한다. 운영 중인 앱도 image-only 실행만으로 Git의 이미지 태그가 바뀌지 않는다.
 
 ```bash
-gh workflow run ci-cd.yml --repo f-lab-edu/F-Lab-DevOps --ref main -f mode=image-only
+gh workflow run ci-cd.yml --repo joungGo/url-shortener-eks-platform --ref main -f mode=image-only
 # 앱·Argo 인증·PostSync가 준비된 환경에서 배포까지 수행할 때만 선택한다.
-gh workflow run ci-cd.yml --repo f-lab-edu/F-Lab-DevOps --ref main -f mode=deploy
+gh workflow run ci-cd.yml --repo joungGo/url-shortener-eks-platform --ref main -f mode=deploy
 ```
 
 GitHub Actions 화면에서는 `자동화 CI/CD 파이프라인 → Run workflow → main → mode`를 선택한다. ECR·OIDC 역할·권한은 기존 Terraform 구성을 사용한다. 워크플로 변경이 main에 반영되기 전에는 main의 수동 실행 기능이 생기지 않는다.

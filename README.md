@@ -1,5 +1,7 @@
 # [F-Lab] DevOps Project
 
+> 2026-12-01 조직 저장소 `f-lab-edu/F-Lab-DevOps`에서 이 저장소로 옮겼다. 브랜치와 커밋은 그대로이며, 그 이전의 PR·Actions 기록은 옛 저장소에 있다.
+
 FastAPI 애플리케이션을 AWS EKS에 배포하기 위한 인프라, CI/CD, GitOps, 모니터링 구성을 한 저장소에 정리한 프로젝트입니다.
 
 - Terraform으로 AWS 네트워크, EKS, ECR, RDS, IAM/OIDC 리소스 구성

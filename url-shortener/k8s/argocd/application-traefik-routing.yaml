@@ -6,7 +6,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/f-lab-edu/F-Lab-DevOps.git
+    repoURL: https://github.com/joungGo/url-shortener-eks-platform.git
     targetRevision: main
     path: url-shortener/k8s/traefik
   destination:
