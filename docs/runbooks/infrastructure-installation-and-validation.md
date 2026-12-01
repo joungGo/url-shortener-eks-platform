@@ -14,6 +14,28 @@ Slack·Watchdog URL은 각각 `slack-webhook-url`, `watchdog-heartbeat-url`로 �
 
 AI CI 전달기의 GitHub Actions 읽기 토큰 원본은 같은 디렉터리의 `github-actions-read-token`이다. 새 클러스터의 `ai-ci/ci-relay-github` Secret은 이 파일의 만료·저장소 읽기 권한을 확인한 뒤 복원한다. 이전 클러스터용 Argo CD 토큰은 재사용하지 않고 새로 발급한다. AI API 키의 로컬 보존은 모델 자동 전송 승인이 아니며, 모델 서비스는 캠페인별 검토·승인 전까지 꺼 둔다. 설치 작업의 `/private/tmp` 폴더를 원본 자격 저장소로 사용하지 않는다.
 
+## 저장소 이전 뒤 첫 설치에서 추가로 할 일 (한 번만)
+
+2026-12-01 플랫폼 저장소를 `f-lab-edu/F-Lab-DevOps`에서 `joungGo/url-shortener-eks-platform`로 복사·이전했다. 커밋 SHA는 같고, 코드의 저장소 이름·AWS OIDC 신뢰 조건·Argo CD 주소는 바꿔 두었다. 아래는 **새 저장소로 처음 설치할 때만** 더 하는 일이다. 각 줄을 끝내면 날짜를 적고, 모두 끝나면 이 절을 정리한다. 토큰 값은 출력하거나 기록하지 않는다.
+
+| 언제 | 할 일 | 통과 기준 |
+|---|---|---|
+| 시작 전 | 옛 조직 저장소용 fine-grained 토큰(c03 읽기, F-Lab Actions 읽기)이 폐기됐는지 확인한다. | GitHub 토큰 목록에 없음 |
+| 시작 전 | `joungGo/url-shortener-eks-platform`의 **Actions 읽기 전용** fine-grained 토큰을 새로 발급해 `~/.local/share/url-shortener-install/credentials/github-actions-read-token`(0600)을 교체한다. 지금 파일(2026-10-26)은 옛 저장소용이다. | 새 토큰으로 `gh api repos/joungGo/url-shortener-eks-platform/actions/runs?per_page=1 --jq .total_count` 1회 성공 |
+| 1절 | production Terraform plan에서 `urlshortener-github-actions-role` 신뢰 조건을 확인한다. | `repo:joungGo@149856960/url-shortener-eks-platform@1478972208:`로 시작하고, `repo:f-lab-edu/F-Lab-DevOps:`가 없음 |
+| 8-4절 | `ARGOCD_AUTH_TOKEN`을 새 저장소에 등록한다(8-4절 명령 그대로). 새 저장소에는 아직 secret이 하나도 없다. | `gh secret list --repo joungGo/url-shortener-eks-platform`에 이름이 보임 |
+| 9절 전 | 이전 중 꺼 둔 `ci-cd.yml`을 켠다: `gh workflow enable ci-cd.yml --repo joungGo/url-shortener-eks-platform` | `gh workflow list --repo joungGo/url-shortener-eks-platform --all`에서 active |
+| 11-1절 → AI runbook 2절 1단계 | AI Terraform root(AI 저장소 `terraform/ai-ops-registry`) plan에서 이미지·lab CI·정상 CI 역할의 신뢰 조건을 확인한다. | 위 1절과 같은 새 형식 |
+| AI runbook 2절 6단계 | `NORMAL_CI_BINDING`을 새 저장소 환경 `ai-ops-normal-ci`에 등록한다. `NORMAL_CI_ROLE_ARN`은 이미 있으니 새 Terraform 출력과 같은지만 본다. | 두 변수가 환경에 있음 |
+| AI runbook 2절 9단계 | `ai-ops-ci-github` Secret은 위에서 새로 발급한 토큰으로 만든다. | 읽기 호출 1회 성공(값 비출력) |
+| 필요할 때만 | S10 lab CI(`ai-ops-lab-ci.yml`)나 C-02 원복(`ai-ops-c2-rollback.yml`)을 다시 돌릴 때만 환경 `ai-ops-lab-ci`에 `S10_ARGOCD_TOKEN`을 등록한다. 현재 WF10/WF11 절차에는 필요 없다. | |
+| 13절 철거 뒤 | `ci-cd.yml`을 다시 끌지 정한다. 인프라가 없을 때 main push로 배포 실행이 시작되지 않게 하려면 `gh workflow disable ci-cd.yml --repo joungGo/url-shortener-eks-platform` | |
+
+- 첫 실행에서 `Not authorized to perform sts:AssumeRoleWithWebIdentity`가 나오면 먼저 역할 신뢰 조건이 위의 새 형식인지 본다. 새 저장소는 불변 subject를 쓴다(`gh api repos/joungGo/url-shortener-eks-platform/actions/oidc/customization/sub`).
+- 새 저장소의 기본 workflow 토큰은 read이고 PR 승인 권한이 없다(원본은 write). 모든 workflow가 `permissions:`를 직접 선언하므로 동작은 같다.
+- main 보호(PR 필수·승인 1명·필수 검사 `C03 Main PR Gate`·관리자 우회 허용)는 원본과 같다. 0절의 `values.prod.yaml` push 확인 항목도 그대로 적용된다.
+- `ai-ops-image.yml`은 원본에서도 꺼져 있었으므로 켜지 않는다.
+
 ## 0. 배포 전 확인과 단계 통과 원칙
 
 - 운영 CI/CD는 `main`에 `url-shortener/app/**`, `url-shortener/Dockerfile`, `url-shortener/requirements.txt`, `url-shortener/requirements.lock` 변경이 push될 때 자동 실행된다. 일반 배포용 새 앱 코드 PR은 **8절의 Argo CD HTTPS·CI 토큰과 9절의 현재 이미지·앱 상태가 준비되기 전에는 병합하지 않는다.** 첫 이미지가 없는 경우에는 9절의 수동 image-only 절차로 먼저 이미지를 확보한다. 이미 병합한 경우에는 과거 실행을 무작정 재시도하지 말고 현재 ECR 태그와 GitOps 상태부터 조사한다.
