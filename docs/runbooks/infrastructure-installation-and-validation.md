@@ -302,10 +302,10 @@ set -o pipefail
 argocd login argocd.bidservice.store --grpc-web
 argocd proj role create default ci-read
 argocd proj role add-policy default ci-read --resource applications --action get --object url-shortener --permission allow
-argocd proj role create-token default ci-read --expires-in 720h --token-only | gh secret set ARGOCD_AUTH_TOKEN --repo f-lab-edu/F-Lab-DevOps
-gh variable set ARGOCD_SERVER --body https://argocd.bidservice.store --repo f-lab-edu/F-Lab-DevOps
-gh secret list --repo f-lab-edu/F-Lab-DevOps
-gh variable list --repo f-lab-edu/F-Lab-DevOps
+argocd proj role create-token default ci-read --expires-in 720h --token-only | gh secret set ARGOCD_AUTH_TOKEN --repo joungGo/url-shortener-eks-platform
+gh variable set ARGOCD_SERVER --body https://argocd.bidservice.store --repo joungGo/url-shortener-eks-platform
+gh secret list --repo joungGo/url-shortener-eks-platform
+gh variable list --repo joungGo/url-shortener-eks-platform
 ~~~
 
 `ARGOCD_AUTH_TOKEN`과 `ARGOCD_SERVER`의 등록 여부, `ci-read`의 `default/url-shortener` 조회 정책, 토큰 만료일을 확인한다. HTTPS·인증 준비가 끝나기 전에는 앱 코드 변경을 `main`에 push/merge하지 않는다. 현재 Traefik 라우팅에는 IP 허용 목록이 있으므로 접속자 IP가 `url-shortener/k8s/traefik/middleware-ipallowlist.yaml`에 없으면 API HTTPS 요청은 `403`이다. 허용 IP 변경은 `main`에 반영된 뒤 Argo CD가 동기화해야 한다.
@@ -325,8 +325,8 @@ aws ecr describe-images --repository-name urlshortener --region ap-northeast-2 -
 `ImageNotFoundException`이면 앱 Application 등록을 보류하고 아래 수동 실행으로 이미지를 확보한다. `workflow_dispatch`의 `mode=image-only`는 기본값이며 main에서만 허용한다. 앱 코드를 의미 없이 변경하거나 로컬 Docker로 빌드·직접 ECR push하지 않는다.
 
 ~~~bash
-gh workflow run ci-cd.yml --repo f-lab-edu/F-Lab-DevOps --ref main -f mode=image-only
-gh run list --repo f-lab-edu/F-Lab-DevOps --workflow ci-cd.yml --limit 5 \
+gh workflow run ci-cd.yml --repo joungGo/url-shortener-eks-platform --ref main -f mode=image-only
+gh run list --repo joungGo/url-shortener-eks-platform --workflow ci-cd.yml --limit 5 \
   --json databaseId,headSha,status,conclusion,url
 ~~~
 
@@ -393,7 +393,7 @@ kubectl wait -n url-shortener certificate/url-shortener-tls --for=condition=Read
 이미 앱 변경이 `main`에 반영됐다면 새 병합을 반복하지 않는다. 9절의 ECR·앱·PostSync·DB·API 검증으로 **현재 배포 상태**를 확인한다. 과거 CI 실행을 재실행하면 변경 불가 태그와 충돌할 수 있다. 현재 상태 검증과 새 자동 CI 실행의 성공은 구분해 기록한다. Actions의 `GITHUB_TOKEN`이 만든 values 태그 커밋은 배포 실행을 다시 시작하지 않는다.
 
 ~~~bash
-gh run list --repo f-lab-edu/F-Lab-DevOps --workflow ci-cd.yml --limit 5
+gh run list --repo joungGo/url-shortener-eks-platform --workflow ci-cd.yml --limit 5
 kubectl get application url-shortener url-shortener-traefik-routing -n argocd
 kubectl get pods,deploy,hpa,networkpolicy -n url-shortener
 kubectl get certificate url-shortener-tls -n url-shortener

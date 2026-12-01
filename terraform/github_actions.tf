@@ -23,7 +23,7 @@ module "github_actions_role" {
   # 운영 배포 Role은 main 브랜치의 push 실행만 허용한다.
   # PR과 기능 브랜치는 이 Role을 맡을 수 없다.
   oidc_subjects = [
-    "repo:f-lab-edu/F-Lab-DevOps:ref:refs/heads/main"
+    "repo:joungGo@149856960/url-shortener-eks-platform@1478972208:ref:refs/heads/main"
   ]
 
   policies = {
