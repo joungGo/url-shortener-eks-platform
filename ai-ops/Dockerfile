@@ -15,7 +15,7 @@ assert packages['libssl3'] == packages['libcrypto3'] == '3.5.10-r0'
 assert packages['musl'] == '1.2.6-r3'
 assert packages['krb5-libs'] == '1.22.3-r0'
 assert not any(name in packages for name in ('glibc', 'pcre2'))
-assert ssl.OPENSSL_VERSION.startswith("OpenSSL 3.5.9 ")
+assert ssl.OPENSSL_VERSION.startswith("OpenSSL 3.5.10 ")
 assert zlib.decompress(zlib.compress(b'ai-ops-runtime')) == b'ai-ops-runtime'
 with sqlite3.connect(':memory:') as database:
     assert database.execute('SELECT 1').fetchone() == (1,)
