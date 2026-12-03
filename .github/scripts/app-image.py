@@ -18,13 +18,19 @@ def run(args):
 
 
 def execution_mode(event, ref, requested):
-    """운영 main의 자동 배포와 명시적인 수동 실행만 허용한다."""
+    """main에서 이미지 등록만 허용한다.
+
+    배포 모드(이미지 태그·원복 커밋을 main에 직접 push)는 ops-agent 2단계-3에서 껐다. main에는 PR로만
+    들어가야 직접 push 차단(ops-lock)을 켤 수 있기 때문이다. 이미지 반영은 8단계 G2(dev→main 이미지 PR)로 대체한다.
+    """
     if ref != "refs/heads/main":
-        raise ValueError("앱 이미지 등록·배포는 main에서만 실행할 수 있습니다")
+        raise ValueError("앱 이미지 등록은 main에서만 실행할 수 있습니다")
     if event == "push":
-        return "deploy"
-    if event == "workflow_dispatch" and requested in {"image-only", "deploy"}:
+        return "image-only"
+    if event == "workflow_dispatch" and requested == "image-only":
         return requested
+    if event == "workflow_dispatch" and requested == "deploy":
+        raise ValueError("배포 모드(main 직접 push)는 꺼졌습니다. 이미지 반영은 이미지 PR 경로(G2)로 합니다")
     raise ValueError("허용되지 않은 실행 이벤트 또는 실행 모드입니다")
 
 

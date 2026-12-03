@@ -139,12 +139,13 @@ class ImageTests(unittest.TestCase):
 class ModeTests(unittest.TestCase):
     """수동 복구의 기본 모드와 운영 브랜치 경계를 검증한다."""
 
-    def test_push_keeps_automatic_deployment(self):
-        self.assertEqual(image.execution_mode("push", "refs/heads/main", "image-only"), "deploy")
+    def test_push_registers_image_only(self):
+        self.assertEqual(image.execution_mode("push", "refs/heads/main", "image-only"), "image-only")
 
-    def test_manual_modes(self):
-        for mode in ["image-only", "deploy"]:
-            self.assertEqual(image.execution_mode("workflow_dispatch", "refs/heads/main", mode), mode)
+    def test_manual_image_only_and_deploy_is_off(self):
+        self.assertEqual(image.execution_mode("workflow_dispatch", "refs/heads/main", "image-only"), "image-only")
+        with self.assertRaisesRegex(ValueError, "배포 모드"):
+            image.execution_mode("workflow_dispatch", "refs/heads/main", "deploy")
 
     def test_branch_tag_pr_and_unknown_mode_are_rejected(self):
         for event, ref, mode in [("workflow_dispatch", "refs/heads/develop", "deploy"), ("workflow_dispatch", "refs/tags/main", "deploy"),

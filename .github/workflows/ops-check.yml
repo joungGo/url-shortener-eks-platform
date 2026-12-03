@@ -1,0 +1,143 @@
+name: ops-check
+
+# AI가 바꿀 수 있는 값 파일의 형식·값·비용 검사(ops-agent 설계 G4·G7·G8).
+# pull_request: 2026-12-02부터 public 저장소는 pull_request_target이 기본 차단되어 pull_request로 돈다.
+# workflow 파일은 PR 병합 커밋 것이지만 AI App은 .github/를 바꿀 수 없고(App 권한 403·S4), 사람이 바꾸면 CODEOWNERS 승인이 필요하다.
+# 검사 코드는 base.sha로 받아 돌리고 PR 코드는 실행하지 않는다(파일 목록·값 파일 내용만 API로 읽음).
+# 결과는 마지막 ops-check job 하나로 모은다(always: 건너뛴 검사가 통과로 처리되지 않게).
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ops-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  values:
+    name: 값 검사(스키마·늘리기만·terraform)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      changed: ${{ steps.values.outputs.changed }}
+      roots: ${{ steps.values.outputs.roots }}
+    steps:
+      - name: base 코드 체크아웃(PR 코드는 받지 않음)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: PR 값 파일 검사 후 base 위에 얹기
+        id: values
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_TREE: ${{ github.workspace }}
+        run: python3 ops/checks/check_surface.py
+      - name: 빠른 실패 점검(preflight, PR 모드)
+        id: preflight
+        continue-on-error: true
+        run: python3 ops/checks/preflight.py --mode pr --root "$GITHUB_WORKSPACE"
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        if: contains(fromJSON(steps.values.outputs.roots || '[]'), 'terraform')
+        with:
+          terraform_version: 1.14.7
+          terraform_wrapper: false
+      - name: 값이 성립하는지 terraform plan(값 검증 모듈, 자격증명 없음)
+        id: tfplan
+        if: contains(fromJSON(steps.values.outputs.roots || '[]'), 'terraform')
+        continue-on-error: true
+        working-directory: terraform/modules/surface
+        run: |
+          terraform init -backend=false -input=false
+          terraform plan -input=false -lock=false -refresh=false -var-file=../../surface.auto.tfvars.json
+      - name: 판정(세 겹 중 하나라도 실패면 실패)
+        env:
+          VALUES: ${{ steps.values.outcome }}
+          PREFLIGHT: ${{ steps.preflight.outcome }}
+          TFPLAN: ${{ steps.tfplan.outcome }}
+        run: |
+          echo "스키마·늘리기만 $VALUES · preflight $PREFLIGHT · terraform plan $TFPLAN"
+          { echo "### 값 검사 판정"; echo "- 스키마·늘리기만: $VALUES"; echo "- preflight: $PREFLIGHT"; echo "- terraform plan: ${TFPLAN:-대상 아님}"; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$VALUES" = success ] && [ "$PREFLIGHT" = success ] && [ "$TFPLAN" != failure ]
+
+  cost-guard:
+    name: 비용 검사(Infracost)
+    needs: values
+    # 값 검사가 실패해도 비용은 따로 보여 준다(거절 이유를 한 번에 돌려주기 위해).
+    if: always() && needs.values.outputs.changed == 'true' && contains(fromJSON(needs.values.outputs.roots || '[]'), 'terraform') && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      INFRACOST_VERSION: v0.10.54
+      INFRACOST_SHA256: 5345f721ec2df7b1ab851a3417906542b2379d01e6fd0f532a4f6d5361be529b
+      INFRACOST_SKIP_UPDATE_CHECK: 'true'
+      INFRACOST_NO_COLOR: 'true'
+    steps:
+      - name: base 코드 체크아웃(PR 코드는 받지 않음)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Infracost CLI 준비(체크섬 고정)
+        run: |
+          curl --fail --silent --show-error --location -o "$RUNNER_TEMP/infracost.tgz" \
+            "https://github.com/infracost/infracost/releases/download/${INFRACOST_VERSION}/infracost-linux-amd64.tar.gz"
+          echo "${INFRACOST_SHA256}  $RUNNER_TEMP/infracost.tgz" | sha256sum --check --status
+          tar -xzf "$RUNNER_TEMP/infracost.tgz" -C "$RUNNER_TEMP"
+          install -m 0755 "$RUNNER_TEMP/infracost-linux-amd64" "$RUNNER_TEMP/infracost"
+      - name: base 월 비용
+        env:
+          INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
+        run: |
+          [ -n "$INFRACOST_API_KEY" ] || { echo "INFRACOST_API_KEY 미등록: 비용 검사를 할 수 없음"; exit 1; }
+          "$RUNNER_TEMP/infracost" breakdown --path terraform --terraform-var-file surface.auto.tfvars.json \
+            --format json --out-file "$RUNNER_TEMP/base.json"
+      - name: PR 값을 얹고 월 비용
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_TREE: ${{ github.workspace }}
+          INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
+        run: |
+          python3 ops/checks/check_surface.py > /dev/null || true
+          "$RUNNER_TEMP/infracost" breakdown --path terraform --terraform-var-file surface.auto.tfvars.json \
+            --format json --out-file "$RUNNER_TEMP/head.json"
+      - name: 증가분 판정(+$10 초과 승인 필요, +$50 초과 거절)
+        run: python3 ops/checks/cost_guard.py --base "$RUNNER_TEMP/base.json" --head "$RUNNER_TEMP/head.json"
+
+  ops-check:
+    name: ops-check
+    needs: [values, cost-guard]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: 결과 모으기
+        env:
+          VALUES: ${{ needs.values.result }}
+          COST: ${{ needs.cost-guard.result }}
+          CHANGED: ${{ needs.values.outputs.changed }}
+          ROOTS: ${{ needs.values.outputs.roots }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          echo "값 검사 $VALUES · 비용 검사 $COST · 값 변경 $CHANGED · root $ROOTS"
+          [ "$VALUES" = success ] || { echo "값 검사 실패"; exit 1; }
+          needs_cost=false
+          if [ "$CHANGED" = true ] && echo "$ROOTS" | grep -q '"terraform"'; then needs_cost=true; fi
+          if [ "$needs_cost" = true ]; then
+            [ "$SAME_REPO" = true ] || { echo "외부 저장소 PR의 값 변경은 받지 않음"; exit 1; }
+            [ "$COST" = success ] || { echo "비용 검사 $COST"; exit 1; }
+          else
+            [ "$COST" = skipped ] || { echo "비용 검사가 대상이 아닌데 $COST"; exit 1; }
+          fi

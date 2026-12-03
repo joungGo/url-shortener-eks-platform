@@ -131,3 +131,15 @@ variable "rds_restore_snapshot_identifier" {
     error_message = "rds_restore_snapshot_identifier는 같은 계정의 스냅샷 이름만 허용합니다."
   }
 }
+
+# AI 수정 허용 설정 값(ops-agent 설계 T1). 값은 surface.auto.tfvars.json에 두고,
+# 검증은 modules/surface가 한다. 범위·허용 목록은 ops/catalog.yaml과 같다.
+variable "rds_instance_class" {
+  description = "RDS Primary·Replica 인스턴스 종류(surface.auto.tfvars.json)"
+  type        = string
+}
+
+variable "rds_allocated_storage" {
+  description = "RDS 초기 저장공간 GB(surface.auto.tfvars.json)"
+  type        = number
+}

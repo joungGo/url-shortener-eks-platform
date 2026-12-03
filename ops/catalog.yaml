@@ -1,0 +1,66 @@
+# AI 운영 에이전트가 "제안해도 되는" 변경의 원본 목록(ops-agent 설계 G6).
+# 툴 입력 형식, 허용 경로, 범위, 승인 등급이 여기서 나온다. 이 파일과 ops/checks/는 AI App이 바꿀 수 없다(ops-scope).
+# 형식: ops/checks/catalog.py의 작은 YAML 읽기기가 읽는 부분집합(들여쓰기 매핑, 목록, 따옴표 없는 단순 값)만 쓴다.
+
+version: 1
+
+# 값 파일. 파일마다 허용 키만 받고(그 밖의 키는 거절), 키마다 형식·범위를 둔다.
+surfaces:
+  terraform/surface.auto.tfvars.json:
+    format: json
+    root: terraform
+    approval: owner
+    apply: terminal
+    keys:
+      rds_instance_class:
+        action: rds_instance_class
+        description: RDS Primary·Replica 인스턴스 종류
+        type: string
+        enum: [db.t3.micro, db.t3.small, db.t4g.micro, db.t4g.small]
+      rds_allocated_storage:
+        action: rds_storage_grow
+        description: RDS 초기 저장공간(GB). 늘리기만
+        type: integer
+        minimum: 20
+        maximum: 100
+        grow_only: true
+  # ops/surface/prod/open/(승인 불필요)와 owned/(승인 필요)의 값 파일은 배포와 연결하는 단계에서 추가한다(2단계-3 결정 2).
+
+# AI App이 여는 PR의 경로 범위(설계 G1). 사람이 연 PR은 CODEOWNERS 승인으로 다룬다.
+scope:
+  app_logins: ['url-shortener-hermes-pr[bot]']
+  # 어느 base에서도 AI App이 바꿀 수 없는 경로
+  forbidden:
+    - .github/**
+    - CODEOWNERS
+    - docs/CODEOWNERS
+    - ops/catalog.yaml
+    - ops/checks/**
+    - ops/cost/**
+    - terraform/modules/surface/**
+    - cluster-addons/ai-ops/**
+    - '**/rbac*.yaml'
+  # base별 허용 경로. lock-test는 main과 같게 둔다(결정 5 잠금 시험).
+  allowed:
+    main:
+      - terraform/surface.auto.tfvars.json
+      - terraform/dns/surface.auto.tfvars.json
+      - terraform/access/surface.auto.tfvars.json
+      - ops/surface/prod/**
+      - ops/requests/**
+    lock-test:
+      - terraform/surface.auto.tfvars.json
+      - terraform/dns/surface.auto.tfvars.json
+      - terraform/access/surface.auto.tfvars.json
+      - ops/surface/prod/**
+      - ops/requests/**
+    dev:
+      - url-shortener/app/**
+      - url-shortener/url-shortener-chart/**
+      - cluster-addons/prometheus/**
+      - terraform/modules/**
+
+# 비용 가드레일(설계 G8). 월 비용 증가가 approve_over를 넘으면 승인 필요, reject_over를 넘으면 거절.
+cost:
+  approve_over_usd: 10
+  reject_over_usd: 50

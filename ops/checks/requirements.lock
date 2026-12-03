@@ -1,0 +1,2 @@
+# ubuntu-24.04 러너(Python 3.12)용. 카탈로그 작은 읽기기와 PyYAML 결과 대조에만 쓴다. 해시는 PyPI 배포 정보.
+pyyaml==6.0.3 --hash=sha256:ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc

@@ -142,7 +142,8 @@ jobs:
 
   main-gate:
     name: C03 Main PR Gate
-    if: ${{ always() && github.event_name == 'pull_request' && github.base_ref == 'main' }}
+    # main 외에 dev(2단계 G2)와 lock-test(결정 5 잠금 시험)로 가는 PR에도 같은 관문을 건다.
+    if: ${{ always() && github.event_name == 'pull_request' && contains(fromJSON('["main", "dev", "lock-test"]'), github.base_ref) }}
     needs: [scope, contracts, image, notice]
     runs-on: ubuntu-24.04
     steps:
