@@ -14,7 +14,7 @@ spec:
         valueFiles:
           - $values/cluster-addons/prometheus/values.yaml
     # $values는 이 Git 저장소의 루트이며, path 없이 values 파일만 제공한다.
-    - repoURL: https://github.com/joungGo/url-shortener-eks-platform.git
+    - repoURL: https://github.com/url-shortener-platform/url-shortener-eks-platform.git
       targetRevision: main
       ref: values
   destination:

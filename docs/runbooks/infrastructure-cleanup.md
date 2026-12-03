@@ -42,18 +42,18 @@ aws ec2 describe-nat-gateways --region "$AWS_REGION" \
 설치 가이드는 앱 코드가 `main`에 push되면 자동 배포를 시작한다. 아래에서 실행 중·대기 중인 배포가 없음을 확인하고, 팀과 정리 기간의 `main` push 중단을 합의한다. 실행 중인 배포가 있으면 완료를 기다리거나 별도 승인된 취소를 진행하고, ECR·EKS 삭제를 시작하지 않는다.
 
 ```bash
-gh run list --repo joungGo/url-shortener-eks-platform --workflow ci-cd.yml --limit 10 \
+gh run list --repo url-shortener-platform/url-shortener-eks-platform --workflow ci-cd.yml --limit 10 \
   --json databaseId,status,conclusion,headBranch
-gh workflow list --repo joungGo/url-shortener-eks-platform --json name,path,state
+gh workflow list --repo url-shortener-platform/url-shortener-eks-platform --json name,path,state
 ```
 
-`ai-ops-image.yml`이 아직 `main`에 없다면 AI 등록 workflow는 실행할 수 없으므로 그 사실을 기록한다. 목록에 있으면 `gh run list --repo joungGo/url-shortener-eks-platform --workflow ai-ops-image.yml --limit 10`으로 실행 중·대기 중인 작업이 없는지 추가 확인한다. GitHub API 권한 오류를 workflow 부재로 간주하지 않는다.
+`ai-ops-image.yml`이 아직 `main`에 없다면 AI 등록 workflow는 실행할 수 없으므로 그 사실을 기록한다. 목록에 있으면 `gh run list --repo url-shortener-platform/url-shortener-eks-platform --workflow ai-ops-image.yml --limit 10`으로 실행 중·대기 중인 작업이 없는지 추가 확인한다. GitHub API 권한 오류를 workflow 부재로 간주하지 않는다.
 
 이 저장소의 배포 워크플로를 정리 기간 동안 중지하기로 승인했다면 다음 명령을 **별도로** 실행한다. 다른 팀의 배포에도 쓰이는 저장소라면 비활성화하지 말고 합의된 배포 동결 방법을 따른다. 재설치 후 CI를 다시 사용하려면 워크플로를 재활성화해야 한다.
 
 ```bash
-gh workflow disable ci-cd.yml --repo joungGo/url-shortener-eks-platform
-gh workflow view ci-cd.yml --repo joungGo/url-shortener-eks-platform
+gh workflow disable ci-cd.yml --repo url-shortener-platform/url-shortener-eks-platform
+gh workflow view ci-cd.yml --repo url-shortener-platform/url-shortener-eks-platform
 ```
 
 ---
@@ -780,26 +780,26 @@ aws ec2 describe-volumes --region "$AWS_REGION" --volume-ids "$VOLUME_ID"
 클러스터와 Argo CD가 삭제된 뒤에도 설치 시 등록한 GitHub Actions Secret `ARGOCD_AUTH_TOKEN`과 변수 `ARGOCD_SERVER`는 GitHub 저장소에 남는다. 해당 값이 이 배포 전용인지 확인한다. 다른 팀이 공유해 사용 중이면 삭제하지 말고 소유자와 처리 방안을 결정한다. 0-1절의 배포 동결이 유지되고 있는지도 다시 확인한다.
 
 ```bash
-gh secret list --repo joungGo/url-shortener-eks-platform
-gh variable list --repo joungGo/url-shortener-eks-platform
-gh run list --repo joungGo/url-shortener-eks-platform --workflow ci-cd.yml --limit 5
+gh secret list --repo url-shortener-platform/url-shortener-eks-platform
+gh variable list --repo url-shortener-platform/url-shortener-eks-platform
+gh run list --repo url-shortener-platform/url-shortener-eks-platform --workflow ci-cd.yml --limit 5
 ```
 
 이 배포 전용이고 보존 요청이 없음을 확인했다면 **존재하는 항목만** 아래 명령으로 삭제한다. 재실행 시 이미 없는 항목은 건너뛴다. 새 클러스터를 설치할 때는 Argo CD 토큰을 다시 발급하고, 0-1절에서 중지한 워크플로를 승인 후 다시 활성화해야 한다.
 
 ```bash
-CURRENT_SECRETS=$(gh secret list --repo joungGo/url-shortener-eks-platform --json name --jq '.[].name') || exit 1
+CURRENT_SECRETS=$(gh secret list --repo url-shortener-platform/url-shortener-eks-platform --json name --jq '.[].name') || exit 1
 if rg -qx 'ARGOCD_AUTH_TOKEN' <<< "$CURRENT_SECRETS"; then
-  gh secret delete ARGOCD_AUTH_TOKEN --repo joungGo/url-shortener-eks-platform || exit 1
+  gh secret delete ARGOCD_AUTH_TOKEN --repo url-shortener-platform/url-shortener-eks-platform || exit 1
 fi
 
-CURRENT_VARIABLES=$(gh variable list --repo joungGo/url-shortener-eks-platform --json name --jq '.[].name') || exit 1
+CURRENT_VARIABLES=$(gh variable list --repo url-shortener-platform/url-shortener-eks-platform --json name --jq '.[].name') || exit 1
 if rg -qx 'ARGOCD_SERVER' <<< "$CURRENT_VARIABLES"; then
-  gh variable delete ARGOCD_SERVER --repo joungGo/url-shortener-eks-platform || exit 1
+  gh variable delete ARGOCD_SERVER --repo url-shortener-platform/url-shortener-eks-platform || exit 1
 fi
 
-gh secret list --repo joungGo/url-shortener-eks-platform
-gh variable list --repo joungGo/url-shortener-eks-platform
+gh secret list --repo url-shortener-platform/url-shortener-eks-platform
+gh variable list --repo url-shortener-platform/url-shortener-eks-platform
 ```
 
 로컬의 보호된 비밀 파일은 [보존 절차](local-credential-preservation.md)의 별도 개인 보관 대상이다. 위 GitHub Secret 삭제 명령은 그 원본 파일을 삭제하거나 토큰 자체를 GitHub에서 폐기하지 않는다. 토큰 만료·권한·발급처 폐기 여부는 다음 설치 전에 다시 확인한다. 로컬 원본 폐기는 이 인프라 정리와 별도의 명시적 요청으로만 수행한다.

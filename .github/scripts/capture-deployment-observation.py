@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 
 MAX_RESPONSE = 1024 * 1024
-REPOSITORY = "joungGo/url-shortener-eks-platform"
+REPOSITORY = "url-shortener-platform/url-shortener-eks-platform"
 REPO_URL = "https://github.com/" + REPOSITORY + ".git"
 CHART_PATH = "url-shortener/url-shortener-chart"
 

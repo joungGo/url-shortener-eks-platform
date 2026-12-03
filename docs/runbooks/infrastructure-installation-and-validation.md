@@ -16,22 +16,23 @@ AI CI 전달기의 GitHub Actions 읽기 토큰 원본은 같은 디렉터리의
 
 ## 저장소 이전 뒤 첫 설치에서 추가로 할 일 (한 번만)
 
-2026-12-01 플랫폼 저장소를 `f-lab-edu/F-Lab-DevOps`에서 `joungGo/url-shortener-eks-platform`로 복사·이전했다. 커밋 SHA는 같고, 코드의 저장소 이름·AWS OIDC 신뢰 조건·Argo CD 주소는 바꿔 두었다. 아래는 **새 저장소로 처음 설치할 때만** 더 하는 일이다. 각 줄을 끝내면 날짜를 적고, 모두 끝나면 이 절을 정리한다. 토큰 값은 출력하거나 기록하지 않는다.
+2026-12-01 플랫폼 저장소를 `f-lab-edu/F-Lab-DevOps`에서 `joungGo/url-shortener-eks-platform`로 복사·이전했다. 2026-12-03에는 같은 저장소를 조직 `url-shortener-platform`(조직 ID 364376356)으로 이전했다(저장소 ID 1478972208은 그대로). 커밋 SHA는 같고, 코드의 저장소 이름·AWS OIDC 신뢰 조건·Argo CD 주소는 바꿔 두었다. 아래는 **새 저장소로 처음 설치할 때만** 더 하는 일이다. 각 줄을 끝내면 날짜를 적고, 모두 끝나면 이 절을 정리한다. 토큰 값은 출력하거나 기록하지 않는다.
 
 | 언제 | 할 일 | 통과 기준 |
 |---|---|---|
+| 시작 전 | 2026-12-03 조직 이전 뒤 fine-grained 토큰은 리소스 소유자를 `url-shortener-platform` 조직으로 골라 발급한다. 조직 설정에서 fine-grained 토큰 허용·승인 정책을 확인한다. | 토큰 목록에서 리소스 소유자가 조직 |
 | 시작 전 | 옛 조직 저장소용 fine-grained 토큰(c03 읽기, F-Lab Actions 읽기)이 폐기됐는지 확인한다. | GitHub 토큰 목록에 없음 |
-| 시작 전 | `joungGo/url-shortener-eks-platform`의 **Actions 읽기 전용** fine-grained 토큰을 새로 발급해 `~/.local/share/url-shortener-install/credentials/github-actions-read-token`(0600)을 교체한다. 지금 파일(2026-10-26)은 옛 저장소용이다. | 새 토큰으로 `gh api repos/joungGo/url-shortener-eks-platform/actions/runs?per_page=1 --jq .total_count` 1회 성공 |
-| 1절 | production Terraform plan에서 `urlshortener-github-actions-role` 신뢰 조건을 확인한다. | `repo:joungGo@149856960/url-shortener-eks-platform@1478972208:`로 시작하고, `repo:f-lab-edu/F-Lab-DevOps:`가 없음 |
-| 8-4절 | `ARGOCD_AUTH_TOKEN`을 새 저장소에 등록한다(8-4절 명령 그대로). 새 저장소에는 아직 secret이 하나도 없다. | `gh secret list --repo joungGo/url-shortener-eks-platform`에 이름이 보임 |
-| 9절 전 | 이전 중 꺼 둔 `ci-cd.yml`을 켠다: `gh workflow enable ci-cd.yml --repo joungGo/url-shortener-eks-platform` | `gh workflow list --repo joungGo/url-shortener-eks-platform --all`에서 active |
-| 11-1절 → AI runbook 2절 1단계 | AI Terraform root(AI 저장소 `terraform/ai-ops-registry`) plan에서 이미지·lab CI·정상 CI 역할의 신뢰 조건을 확인한다. | 위 1절과 같은 새 형식 |
+| 시작 전 | `url-shortener-platform/url-shortener-eks-platform`의 **Actions 읽기 전용** fine-grained 토큰을 새로 발급해 `~/.local/share/url-shortener-install/credentials/github-actions-read-token`(0600)을 교체한다. 지금 파일(2026-10-26)은 옛 저장소용이다. | 새 토큰으로 `gh api repos/url-shortener-platform/url-shortener-eks-platform/actions/runs?per_page=1 --jq .total_count` 1회 성공 |
+| 1절 | production Terraform plan에서 `urlshortener-github-actions-role` 신뢰 조건을 확인한다. | `repo:url-shortener-platform@364376356/url-shortener-eks-platform@1478972208:`로 시작하고, `repo:f-lab-edu/F-Lab-DevOps:`가 없음 |
+| 8-4절 | `ARGOCD_AUTH_TOKEN`을 새 저장소에 등록한다(8-4절 명령 그대로). 새 저장소에는 아직 secret이 하나도 없다. | `gh secret list --repo url-shortener-platform/url-shortener-eks-platform`에 이름이 보임 |
+| 9절 전 | 이전 중 꺼 둔 `ci-cd.yml`을 켠다: `gh workflow enable ci-cd.yml --repo url-shortener-platform/url-shortener-eks-platform` | `gh workflow list --repo url-shortener-platform/url-shortener-eks-platform --all`에서 active |
+| 11-1절 → AI runbook 2절 1단계 | AI Terraform root(AI 저장소 `terraform/ai-ops-registry`) plan에서 이미지·lab CI·정상 CI 역할의 신뢰 조건을 확인한다. **AI 저장소 사본은 12-03 조직 이전을 반영하지 않았다**(그 저장소는 바꾸지 않기로 함). 이 플랫폼 저장소의 `terraform/ai-ops-registry`는 반영했다. 어느 root를 적용할지 먼저 정한다. | 위 1절과 같은 새 형식(`repo:url-shortener-platform@364376356/…`) |
 | AI runbook 2절 6단계 | `NORMAL_CI_BINDING`을 새 저장소 환경 `ai-ops-normal-ci`에 등록한다. `NORMAL_CI_ROLE_ARN`은 이미 있으니 새 Terraform 출력과 같은지만 본다. | 두 변수가 환경에 있음 |
 | AI runbook 2절 9단계 | `ai-ops-ci-github` Secret은 위에서 새로 발급한 토큰으로 만든다. | 읽기 호출 1회 성공(값 비출력) |
 | 필요할 때만 | S10 lab CI(`ai-ops-lab-ci.yml`)나 C-02 원복(`ai-ops-c2-rollback.yml`)을 다시 돌릴 때만 환경 `ai-ops-lab-ci`에 `S10_ARGOCD_TOKEN`을 등록한다. 현재 WF10/WF11 절차에는 필요 없다. | |
-| 13절 철거 뒤 | `ci-cd.yml`을 다시 끌지 정한다. 인프라가 없을 때 main push로 배포 실행이 시작되지 않게 하려면 `gh workflow disable ci-cd.yml --repo joungGo/url-shortener-eks-platform` | |
+| 13절 철거 뒤 | `ci-cd.yml`을 다시 끌지 정한다. 인프라가 없을 때 main push로 배포 실행이 시작되지 않게 하려면 `gh workflow disable ci-cd.yml --repo url-shortener-platform/url-shortener-eks-platform` | |
 
-- 첫 실행에서 `Not authorized to perform sts:AssumeRoleWithWebIdentity`가 나오면 먼저 역할 신뢰 조건이 위의 새 형식인지 본다. 새 저장소는 불변 subject를 쓴다(`gh api repos/joungGo/url-shortener-eks-platform/actions/oidc/customization/sub`).
+- 첫 실행에서 `Not authorized to perform sts:AssumeRoleWithWebIdentity`가 나오면 먼저 역할 신뢰 조건이 위의 새 형식인지 본다. 새 저장소는 불변 subject를 쓴다(`gh api repos/url-shortener-platform/url-shortener-eks-platform/actions/oidc/customization/sub`).
 - 새 저장소의 기본 workflow 토큰은 read이고 PR 승인 권한이 없다(원본은 write). 모든 workflow가 `permissions:`를 직접 선언하므로 동작은 같다.
 - main 보호(PR 필수·승인 1명·필수 검사 `C03 Main PR Gate`·관리자 우회 허용)는 원본과 같다. 0절의 `values.prod.yaml` push 확인 항목도 그대로 적용된다.
 - `ai-ops-image.yml`은 원본에서도 꺼져 있었으므로 켜지 않는다.
@@ -324,10 +325,10 @@ set -o pipefail
 argocd login argocd.bidservice.store --grpc-web
 argocd proj role create default ci-read
 argocd proj role add-policy default ci-read --resource applications --action get --object url-shortener --permission allow
-argocd proj role create-token default ci-read --expires-in 720h --token-only | gh secret set ARGOCD_AUTH_TOKEN --repo joungGo/url-shortener-eks-platform
-gh variable set ARGOCD_SERVER --body https://argocd.bidservice.store --repo joungGo/url-shortener-eks-platform
-gh secret list --repo joungGo/url-shortener-eks-platform
-gh variable list --repo joungGo/url-shortener-eks-platform
+argocd proj role create-token default ci-read --expires-in 720h --token-only | gh secret set ARGOCD_AUTH_TOKEN --repo url-shortener-platform/url-shortener-eks-platform
+gh variable set ARGOCD_SERVER --body https://argocd.bidservice.store --repo url-shortener-platform/url-shortener-eks-platform
+gh secret list --repo url-shortener-platform/url-shortener-eks-platform
+gh variable list --repo url-shortener-platform/url-shortener-eks-platform
 ~~~
 
 `ARGOCD_AUTH_TOKEN`과 `ARGOCD_SERVER`의 등록 여부, `ci-read`의 `default/url-shortener` 조회 정책, 토큰 만료일을 확인한다. HTTPS·인증 준비가 끝나기 전에는 앱 코드 변경을 `main`에 push/merge하지 않는다. 현재 Traefik 라우팅에는 IP 허용 목록이 있으므로 접속자 IP가 `url-shortener/k8s/traefik/middleware-ipallowlist.yaml`에 없으면 API HTTPS 요청은 `403`이다. 허용 IP 변경은 `main`에 반영된 뒤 Argo CD가 동기화해야 한다.
@@ -347,8 +348,8 @@ aws ecr describe-images --repository-name urlshortener --region ap-northeast-2 -
 `ImageNotFoundException`이면 앱 Application 등록을 보류하고 아래 수동 실행으로 이미지를 확보한다. `workflow_dispatch`의 `mode=image-only`는 기본값이며 main에서만 허용한다. 앱 코드를 의미 없이 변경하거나 로컬 Docker로 빌드·직접 ECR push하지 않는다.
 
 ~~~bash
-gh workflow run ci-cd.yml --repo joungGo/url-shortener-eks-platform --ref main -f mode=image-only
-gh run list --repo joungGo/url-shortener-eks-platform --workflow ci-cd.yml --limit 5 \
+gh workflow run ci-cd.yml --repo url-shortener-platform/url-shortener-eks-platform --ref main -f mode=image-only
+gh run list --repo url-shortener-platform/url-shortener-eks-platform --workflow ci-cd.yml --limit 5 \
   --json databaseId,headSha,status,conclusion,url
 ~~~
 
@@ -415,7 +416,7 @@ kubectl wait -n url-shortener certificate/url-shortener-tls --for=condition=Read
 이미 앱 변경이 `main`에 반영됐다면 새 병합을 반복하지 않는다. 9절의 ECR·앱·PostSync·DB·API 검증으로 **현재 배포 상태**를 확인한다. 과거 CI 실행을 재실행하면 변경 불가 태그와 충돌할 수 있다. 현재 상태 검증과 새 자동 CI 실행의 성공은 구분해 기록한다. Actions의 `GITHUB_TOKEN`이 만든 values 태그 커밋은 배포 실행을 다시 시작하지 않는다.
 
 ~~~bash
-gh run list --repo joungGo/url-shortener-eks-platform --workflow ci-cd.yml --limit 5
+gh run list --repo url-shortener-platform/url-shortener-eks-platform --workflow ci-cd.yml --limit 5
 kubectl get application url-shortener url-shortener-traefik-routing -n argocd
 kubectl get pods,deploy,hpa,networkpolicy -n url-shortener
 kubectl get certificate url-shortener-tls -n url-shortener
