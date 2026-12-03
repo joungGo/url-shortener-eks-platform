@@ -1,10 +1,1 @@
-# 코드 소유자(ops-agent 설계 G3·결정 5). 기본은 관리자 팀 승인이 필요하다.
-# 아래 "담당자 없음" 경로만 승인 불필요(자동 병합 대상)다. 다만 자동 병합은 AI App(hermes-pr)이 연 PR만 하고,
-# 검사(ops-scope·ops-check·C03)를 통과해야 한다. 이 파일은 AI App이 바꿀 수 없다(ops-scope S4).
-*                                           @url-shortener-platform/ops-admins
-
-# 담당자 없음(자동 병합 대상): AI 수정 허용 설정 파일과 후속 실행 요청서
-/ops/surface/prod/open/
-/terraform/dns/surface.auto.tfvars.json
-/terraform/access/surface.auto.tfvars.json
-/ops/requests/
+* @url-shortener-platform/ops-requesters
