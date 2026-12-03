@@ -76,6 +76,7 @@ def main() -> int:
     kind, out = judge(cat, pr, gh.pr_files(repo, number))
     text = summary(kind, out, pr)
     print(text)
+    c.emit_findings("ops-scope", out)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
             fh.write(text)

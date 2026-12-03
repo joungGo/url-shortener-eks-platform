@@ -21,6 +21,27 @@ def finding(rule: str, field: str, reason: str, allowed: Any = None) -> Finding:
     return {"rule": rule, "field": field, "reason": reason, "allowed": allowed}
 
 
+# ---- 기계가 읽는 거절 이유(GitHub Actions annotation) ----
+# 에이전트(hermes-pr, checks:read)가 check run annotation API로 읽어 고쳐 다시 낸다(설계 G5).
+# 제목은 고정 "ops-finding"/"ops-cost", 본문은 JSON 한 줄. PR이 넣은 키 이름이 본문에 들어가므로 workflow 명령 규칙대로 이스케이프한다.
+ANNOTATION_TITLES = ("ops-finding", "ops-cost")
+
+
+def _escape_data(s: str) -> str:
+    return s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def annotation(level: str, title: str, payload: Dict[str, Any]) -> str:
+    if level not in ("error", "warning", "notice") or title not in ANNOTATION_TITLES:
+        raise ValueError("annotation 형식 오류")
+    return f"::{level} title={title}::" + _escape_data(json.dumps(payload, ensure_ascii=False, sort_keys=True))
+
+
+def emit_findings(check: str, findings: List[Finding]) -> None:
+    for f in findings[:40]:  # GitHub는 job당 annotation 50개까지 보관
+        print(annotation("error", "ops-finding", dict(f, check=check)), flush=True)
+
+
 # ---- 작은 YAML 읽기기: 들여쓰기 매핑, "- " 목록, [a, b] 목록, 따옴표 문자열, 정수·실수·참거짓·null, 주석 ----
 
 def _scalar(v: str) -> Any:

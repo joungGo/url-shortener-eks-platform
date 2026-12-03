@@ -19,3 +19,6 @@ AI 운영 에이전트([url-shortener-ops-agent](https://github.com/url-shortene
 첫 값 파일은 `terraform/surface.auto.tfvars.json`(RDS 인스턴스 종류·저장공간)이며, 값 검증은 `terraform/modules/surface`가 한다.
 
 시험: `python3 -m unittest discover -s ops/checks/tests`, `terraform -chdir=terraform/modules/surface test`
+
+거절 이유는 사람용 요약(step summary)과 함께 **기계가 읽는 annotation**으로도 남긴다: 제목 `ops-finding`(본문 JSON `{rule, field, reason, allowed, check}`), 비용은 `ops-cost`(`{level, delta_usd, …}`).
+에이전트는 hermes-pr App(checks:read)으로 이 annotation을 읽어 값을 고쳐 다시 낸다(설계 G5, 2회까지). 카탈로그의 `reversible: false` 키는 되돌리기 PR을 열지 않는다(설계 R4).

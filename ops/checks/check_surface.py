@@ -89,6 +89,7 @@ def main() -> int:
         (work / p).write_text(text, encoding="utf-8")
     text = summary(res)
     print(text)
+    c.emit_findings("ops-check/values", res["findings"])
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
             fh.write(text)
