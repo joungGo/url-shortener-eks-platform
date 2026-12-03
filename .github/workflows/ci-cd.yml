@@ -1,19 +1,20 @@
 name: 자동화 CI/CD 파이프라인
 
-# 운영 배포는 main 브랜치에서만 실행한다.
+# main에서 이미지 등록만 한다. 배포 모드(이미지 태그·원복 커밋의 main 직접 push)는 ops-agent 2단계-3에서 껐다.
+# main은 PR로만 바뀌어야 직접 push 차단(ops-lock)을 켤 수 있다. 이미지 반영은 8단계 G2 이미지 PR로 대체한다.
+# 아래 deploy 조건 단계는 app-image.py mode가 deploy를 내지 않으므로 실행되지 않는다(G2에서 정리).
 # paths 필터: 실제 앱 코드나 Dockerfile이 변경된 경우에만 실행
 # (values.prod.yaml 변경 커밋이 다시 파이프라인을 트리거하지 않도록 방지)
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 이미지 등록만 실행하거나 배포까지 진행
+        description: 이미지 등록만 실행(배포 모드는 꺼짐, 이미지 PR 경로로 대체)
         type: choice
         required: true
         default: image-only
         options:
           - image-only
-          - deploy
   push:
     branches:
       - main
@@ -45,10 +46,10 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # AWS 인증과 배포 태그 커밋에만 쓰기 권한을 부여한다.
+    # AWS 인증에만 쓰기 권한을 둔다. 저장소에는 쓰지 않는다(main 직접 push 제거).
     permissions:
       id-token: write
-      contents: write
+      contents: read
 
     steps:
       # 1. 코드 체크아웃

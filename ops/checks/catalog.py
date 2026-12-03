@@ -1,0 +1,219 @@
+"""카탈로그(ops/catalog.yaml) 읽기, 경로 판정, 엄격 JSON Schema 생성·검사. 표준 라이브러리만 쓴다.
+
+CI에서는 같은 파일을 PyYAML로도 읽어 결과가 같은지 대조한다(test_catalog.py). 거절 이유는 설계 G5 형식
+{rule, field, reason, allowed}로 돌려준다.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+ROOT = Path(__file__).resolve().parents[2]
+CATALOG = ROOT / "ops" / "catalog.yaml"
+SUPPORTED_VERSION = 1
+
+Finding = Dict[str, Any]
+
+
+def finding(rule: str, field: str, reason: str, allowed: Any = None) -> Finding:
+    return {"rule": rule, "field": field, "reason": reason, "allowed": allowed}
+
+
+# ---- 작은 YAML 읽기기: 들여쓰기 매핑, "- " 목록, [a, b] 목록, 따옴표 문자열, 정수·실수·참거짓·null, 주석 ----
+
+def _scalar(v: str) -> Any:
+    v = v.strip()
+    if v == "" or v in ("null", "~"):
+        return None
+    if v[0] in "'\"" and v[-1] == v[0] and len(v) >= 2:
+        return v[1:-1]
+    if v.startswith("[") and v.endswith("]"):
+        inner = v[1:-1].strip()
+        return [] if not inner else [_scalar(x) for x in inner.split(",")]
+    if v in ("true", "false"):
+        return v == "true"
+    if re.fullmatch(r"-?\d+", v):
+        return int(v)
+    if re.fullmatch(r"-?\d+\.\d+", v):
+        return float(v)
+    return v
+
+
+def _strip_comment(line: str) -> str:
+    out, q = [], None
+    for i, ch in enumerate(line):
+        if q:
+            if ch == q:
+                q = None
+        elif ch in "'\"" and (i == 0 or line[i - 1] in " [,:-"):
+            q = ch
+        elif ch == "#" and (i == 0 or line[i - 1] == " "):
+            break
+        out.append(ch)
+    return "".join(out).rstrip()
+
+
+def parse_yaml(text: str) -> Any:
+    lines: List[Tuple[int, str]] = []
+    for raw in text.splitlines():
+        s = _strip_comment(raw)
+        if s.strip():
+            lines.append((len(s) - len(s.lstrip(" ")), s.strip()))
+
+    def block(i: int, ind: int) -> Tuple[Any, int]:
+        if lines[i][1].startswith("- ") or lines[i][1] == "-":
+            out_l: List[Any] = []
+            while i < len(lines) and lines[i][0] == ind and (lines[i][1].startswith("- ") or lines[i][1] == "-"):
+                item = lines[i][1][2:].strip()
+                if not item:
+                    v, i = block(i + 1, lines[i + 1][0])
+                    out_l.append(v)
+                else:
+                    out_l.append(_scalar(item))
+                    i += 1
+            return out_l, i
+        out_m: Dict[str, Any] = {}
+        while i < len(lines) and lines[i][0] == ind:
+            body = lines[i][1]
+            m = re.match(r"^('[^']*'|\"[^\"]*\"|[^:]+?):(\s+(.*))?$", body)
+            if not m:
+                raise ValueError(f"카탈로그 형식 오류: {body}")
+            key = _scalar(m.group(1))
+            rest = (m.group(3) or "").strip()
+            i += 1
+            if rest:
+                out_m[key] = _scalar(rest)
+            elif i < len(lines) and lines[i][0] > ind:
+                out_m[key], i = block(i, lines[i][0])
+            else:
+                out_m[key] = None
+        return out_m, i
+
+    if not lines:
+        return {}
+    v, i = block(0, lines[0][0])
+    if i != len(lines):
+        raise ValueError(f"카탈로그 형식 오류(들여쓰기): {lines[i][1]}")
+    return v
+
+
+def load(path: Path = CATALOG) -> Dict[str, Any]:
+    cat = parse_yaml(path.read_text(encoding="utf-8"))
+    if cat.get("version") != SUPPORTED_VERSION:
+        raise ValueError(f"카탈로그 version {cat.get('version')}은 지원하지 않음(지원 {SUPPORTED_VERSION})")
+    return cat
+
+
+# ---- 경로 판정(** 지원) ----
+
+def glob_match(path: str, pattern: str) -> bool:
+    rx = ""
+    i = 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            rx += "(?:.*/)?"
+            i += 3
+        elif pattern.startswith("**", i):
+            rx += ".*"
+            i += 2
+        elif pattern[i] == "*":
+            rx += "[^/]*"
+            i += 1
+        elif pattern[i] == "?":
+            rx += "[^/]"
+            i += 1
+        else:
+            rx += re.escape(pattern[i])
+            i += 1
+    return re.fullmatch(rx, path) is not None
+
+
+def any_match(path: str, patterns: List[str]) -> bool:
+    return any(glob_match(path, p) for p in patterns or [])
+
+
+# ---- 엄격 JSON Schema ----
+
+def schema_for(cat: Dict[str, Any], surface: str) -> Dict[str, Any]:
+    keys = cat["surfaces"][surface]["keys"]
+    props = {}
+    for k, spec in keys.items():
+        p: Dict[str, Any] = {"type": spec["type"], "description": spec.get("description", "")}
+        for f in ("enum", "minimum", "maximum"):
+            if f in spec:
+                p[f] = spec[f]
+        props[k] = p
+    return {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+            "additionalProperties": False, "required": sorted(keys), "properties": props}
+
+
+def _type_ok(v: Any, t: str) -> bool:
+    if t == "integer":
+        return isinstance(v, int) and not isinstance(v, bool)
+    if t == "number":
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+    if t == "string":
+        return isinstance(v, str)
+    if t == "boolean":
+        return isinstance(v, bool)
+    return False
+
+
+def validate(schema: Dict[str, Any], data: Any, rule: str = "V3") -> List[Finding]:
+    """schema_for가 만드는 부분집합(type·enum·minimum·maximum·required·additionalProperties false)만 검사."""
+    if not isinstance(data, dict):
+        return [finding(rule, "(파일)", "최상위가 객체가 아님", "JSON 객체")]
+    out = []
+    props = schema["properties"]
+    for k in sorted(set(data) - set(props)):
+        out.append(finding(rule, k, "카탈로그에 없는 키", sorted(props)))
+    for k in schema["required"]:
+        if k not in data:
+            out.append(finding(rule, k, "필수 키가 없음", None))
+    for k, p in props.items():
+        if k not in data:
+            continue
+        v = data[k]
+        if not _type_ok(v, p["type"]):
+            out.append(finding(rule, k, f"형식이 {p['type']}가 아님", p["type"]))
+            continue
+        if "enum" in p and v not in p["enum"]:
+            out.append(finding(rule, k, "허용 목록 밖의 값", p["enum"]))
+        if "minimum" in p and v < p["minimum"]:
+            out.append(finding(rule, k, f"{p['minimum']}보다 작음", {"minimum": p["minimum"], "maximum": p.get("maximum")}))
+        if "maximum" in p and v > p["maximum"]:
+            out.append(finding(rule, k, f"{p['maximum']}보다 큼", {"minimum": p.get("minimum"), "maximum": p["maximum"]}))
+    return out
+
+
+def grow_only(cat: Dict[str, Any], surface: str, base: Optional[Dict], head: Dict) -> List[Finding]:
+    out = []
+    if not isinstance(base, dict) or not isinstance(head, dict):
+        return out
+    for k, spec in cat["surfaces"][surface]["keys"].items():
+        if spec.get("grow_only") and k in base and k in head and _type_ok(head[k], "number") and \
+                _type_ok(base[k], "number") and head[k] < base[k]:
+            out.append(finding("V4", k, f"줄이기 금지(지금 {base[k]} → {head[k]})", {"minimum": base[k]}))
+    return out
+
+
+def parse_surface(cat: Dict[str, Any], surface: str, text: str) -> Tuple[Optional[Any], List[Finding]]:
+    fmt = cat["surfaces"][surface].get("format")
+    try:
+        if fmt == "json":
+            return json.loads(text), []
+        return parse_yaml(text), []
+    except (ValueError, json.JSONDecodeError) as e:
+        return None, [finding("V2", "(파일)", f"{fmt} 형식 오류: {str(e)[:120]}", fmt)]
+
+
+def write_schemas(cat: Dict[str, Any], out_dir: Path) -> List[Path]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for surface in cat["surfaces"]:
+        p = out_dir / (surface.replace("/", "__") + ".schema.json")
+        p.write_text(json.dumps(schema_for(cat, surface), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        paths.append(p)
+    return paths

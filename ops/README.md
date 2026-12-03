@@ -1,0 +1,21 @@
+# ops/ — AI 운영 에이전트의 변경 관문
+
+AI 운영 에이전트([url-shortener-ops-agent](https://github.com/url-shortener-platform/url-shortener-ops-agent))가 이 저장소에 여는 PR을
+사람 없이도 안전한지 기계가 먼저 판정하기 위한 파일이다. 에이전트는 `url-shortener-hermes-pr` App으로 PR만 열 수 있고, 병합은 하지 못한다.
+
+| 경로 | 내용 |
+|---|---|
+| `catalog.yaml` | AI가 제안할 수 있는 값의 원본 목록(파일·키·형식·범위·승인 등급), AI App의 base별 허용·금지 경로, 비용 기준 |
+| `checks/scope.py` | `ops-scope` 검사: AI App PR의 작성자·base·경로(규칙 S1~S6) |
+| `checks/check_surface.py` | `ops-check` 값 검사: 엄격 스키마(허용 외 키 거절)·늘리기만(규칙 V1~V6) |
+| `checks/preflight.py` | 빠른 실패 점검: 형식·만료·버전(PR), 인프라 가동·시계(실행 직전, 3단계에서 연결) |
+| `checks/cost_guard.py` | 비용 검사: Infracost 월 비용 증가가 $10 초과면 승인 필요, $50 초과면 거절 |
+| `cost/unit-prices.yaml` | Infracost가 모르는 값(PVC·Karpenter)의 단가표. 해당 값 파일이 생길 때 출처와 함께 채운다 |
+| `surface/prod/open/` | 승인 불필요(자동 병합 대상) 값 파일. 배포와 연결하는 단계에서 추가한다 |
+| `surface/prod/owned/` | 승인 필요 값 파일. 위와 같음 |
+| `requests/` | 후속 실행 요청서. 요청 상태 Issue가 생기는 단계 전에는 받지 않는다(규칙 V6) |
+
+검사는 `pull_request_target`으로 **base 쪽 코드**에서 돌고, PR에서는 카탈로그 값 파일의 내용만 API로 읽는다. PR 코드는 실행하지 않는다.
+첫 값 파일은 `terraform/surface.auto.tfvars.json`(RDS 인스턴스 종류·저장공간)이며, 값 검증은 `terraform/modules/surface`가 한다.
+
+시험: `python3 -m unittest discover -s ops/checks/tests`, `terraform -chdir=terraform/modules/surface test`

@@ -1,0 +1,171 @@
+"""ops-scope·ops-check·preflight·비용 판정 시험. 네트워크 없이 돈다.
+
+완료 증명(2단계 계획 3): 경로 위반 PR 4건 실패, 나쁜 tfvars 3건 실패, 비용 +$5 통과·+$20 승인 필요·+$292 거절.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import catalog as c  # noqa: E402
+import check_surface as cs  # noqa: E402
+import cost_guard as cg  # noqa: E402
+import preflight as pf  # noqa: E402
+import scope as sc  # noqa: E402
+
+CAT = c.load()
+TF = "terraform/surface.auto.tfvars.json"
+APP = "url-shortener-hermes-pr[bot]"
+REPO = {"full_name": "url-shortener-platform/url-shortener-eks-platform"}
+
+
+def pr(login=APP, base="main", head="ops/req-1", head_repo=REPO):
+    return {"user": {"login": login}, "base": {"ref": base, "repo": REPO}, "head": {"ref": head, "repo": head_repo}}
+
+
+def files(*names, status="modified"):
+    return [{"filename": n, "status": status} for n in names]
+
+
+class CatalogTest(unittest.TestCase):
+    def test_catalog_matches_pyyaml_when_available(self):
+        try:
+            import yaml  # CI에서는 해시 고정한 PyYAML로 대조한다
+        except ImportError:
+            self.skipTest("PyYAML 없음(로컬)")
+        self.assertEqual(c.parse_yaml(c.CATALOG.read_text(encoding="utf-8")),
+                         yaml.safe_load(c.CATALOG.read_text(encoding="utf-8")))
+
+    def test_catalog_matches_terraform_module_rules(self):
+        tf = (c.ROOT / "terraform/modules/surface/variables.tf").read_text(encoding="utf-8")
+        keys = CAT["surfaces"][TF]["keys"]
+        for cls in keys["rds_instance_class"]["enum"]:
+            self.assertIn(f'"{cls}"', tf, "카탈로그 허용 목록과 Terraform 검증이 같아야 함")
+        self.assertIn(f">= {keys['rds_allocated_storage']['minimum']}", tf)
+        self.assertIn(f"<= {keys['rds_allocated_storage']['maximum']}", tf)
+
+    def test_current_surface_file_is_valid(self):
+        data = json.loads((c.ROOT / TF).read_text(encoding="utf-8"))
+        self.assertEqual(c.validate(c.schema_for(CAT, TF), data), [])
+
+    def test_glob(self):
+        self.assertTrue(c.glob_match(".github/workflows/x.yml", ".github/**"))
+        self.assertTrue(c.glob_match("cluster-addons/x/rbac-read.yaml", "**/rbac*.yaml"))
+        self.assertFalse(c.glob_match("terraform/dns/a.tf", "terraform/dns/surface.auto.tfvars.json"))
+
+
+class ScopeTest(unittest.TestCase):
+    def rules(self, p, f):
+        kind, out = sc.judge(CAT, p, f)
+        return kind, {x["rule"] for x in out}
+
+    def test_app_value_pr_passes(self):
+        self.assertEqual(self.rules(pr(), files(TF)), ("app", set()))
+
+    def test_four_path_violations_fail(self):
+        cases = [
+            (pr(), files(".github/workflows/ops-check.yml"), "S4"),       # 검사 workflow 수정
+            (pr(), files("terraform/rds.tf"), "S3"),                      # main에 코드
+            (pr(), files("ops/catalog.yaml"), "S4"),                      # 카탈로그 수정
+            (pr(base="feature-x"), files(TF), "S2"),                      # 허용되지 않은 base
+        ]
+        for p, f, rule in cases:
+            with self.subTest(f=f[0]["filename"], base=p["base"]["ref"]):
+                kind, rules = self.rules(p, f)
+                self.assertEqual(kind, "app")
+                self.assertIn(rule, rules)
+
+    def test_mixed_delete_promote_and_fork(self):
+        self.assertIn("S3", self.rules(pr(), files(TF, "url-shortener/app/main.py"))[1])
+        self.assertIn("S5", self.rules(pr(), files(TF, status="removed"))[1])
+        self.assertIn("S6", self.rules(pr(head="promote/abc"), files(TF))[1])
+        self.assertIn("S1", self.rules(pr(head_repo={"full_name": "evil/fork"}), files(TF))[1])
+
+    def test_dev_allows_app_code_but_not_checks(self):
+        self.assertEqual(self.rules(pr(base="dev"), files("url-shortener/app/main.py"))[1], set())
+        self.assertIn("S4", self.rules(pr(base="dev"), files("terraform/modules/surface/variables.tf"))[1])
+
+    def test_human_pr_is_not_scoped(self):
+        self.assertEqual(self.rules(pr(login="joungGo"), files(".github/workflows/x.yml")), ("human", set()))
+
+
+class ValuesTest(unittest.TestCase):
+    BASE = json.dumps({"rds_instance_class": "db.t3.micro", "rds_allocated_storage": 40})
+
+    def run_eval(self, head_text, extra_files=()):
+        f = files(TF, *extra_files)
+        return cs.evaluate(CAT, f, lambda p: head_text, lambda p: self.BASE if p == TF else None)
+
+    def test_good_value(self):
+        res = self.run_eval(json.dumps({"rds_instance_class": "db.t3.small", "rds_allocated_storage": 60}))
+        self.assertEqual(res["findings"], [])
+        self.assertEqual(res["roots"], ["terraform"])
+
+    def test_three_bad_tfvars_fail(self):
+        bad = [
+            ({"rds_instance_class": "db.r5.4xlarge", "rds_allocated_storage": 40}, "허용 목록"),   # 목록 밖 종류
+            ({"rds_instance_class": "db.t3.micro", "rds_allocated_storage": 20}, "줄이기 금지"),   # 40→20 축소
+            ({"rds_instance_class": "db.t3.micro", "rds_allocated_storage": 40, "publicly_accessible": True}, "카탈로그에 없는 키"),
+        ]
+        for data, reason in bad:
+            with self.subTest(reason=reason):
+                res = self.run_eval(json.dumps(data))
+                self.assertTrue(any(reason in f["reason"] for f in res["findings"]), res["findings"])
+
+    def test_type_range_and_format(self):
+        self.assertTrue(self.run_eval(json.dumps({"rds_instance_class": "db.t3.micro", "rds_allocated_storage": "60"}))["findings"])
+        self.assertTrue(self.run_eval(json.dumps({"rds_instance_class": "db.t3.micro", "rds_allocated_storage": 500}))["findings"])
+        self.assertEqual(self.run_eval("{not json")["findings"][0]["rule"], "V2")
+
+    def test_unknown_value_files_and_requests(self):
+        res = self.run_eval(self.BASE, extra_files=["ops/surface/prod/open/x.yaml", "ops/requests/r1.json", "README.md"])
+        rules = {f["rule"] for f in res["findings"]}
+        self.assertEqual(rules, {"V1", "V6"})
+        self.assertEqual(res["skipped"], ["README.md"])
+
+
+class PreflightTest(unittest.TestCase):
+    def test_repo_preflight_pr_mode_passes(self):
+        rows = pf.run("pr", c.ROOT)
+        self.assertFalse([r for r in rows if r[0] == "실패"], rows)
+        self.assertTrue(any(r[0] == "건너뜀" and r[1] == "시계" for r in rows))
+
+    def test_apply_mode_is_not_wired_yet(self):
+        self.assertTrue(any(r[0] == "실패" for r in pf.run("apply", c.ROOT)))
+
+    def test_expiry(self):
+        now = dt.datetime(2026, 12, 3, 12, 0, tzinfo=dt.timezone.utc)
+        keys = {"expires_at": {"expires": True, "max_hours": 24}}
+        res = lambda v: pf.check_expiry({"expires_at": v}, keys, now)[0][0]  # noqa: E731
+        self.assertEqual(res("2026-12-03T14:00:00Z"), "통과")
+        self.assertEqual(res("2026-12-03T11:00:00Z"), "실패")
+        self.assertEqual(res("2026-12-05T12:00:00Z"), "실패")
+        self.assertEqual(res("2026-12-03T14:00:00"), "실패")
+
+    def test_clock(self):
+        now = dt.datetime(2026, 12, 3, tzinfo=dt.timezone.utc)
+        self.assertEqual(pf.check_clock(lambda: now + dt.timedelta(seconds=30), now)[0], "통과")
+        self.assertEqual(pf.check_clock(lambda: now + dt.timedelta(seconds=90), now)[0], "실패")
+
+
+class CostTest(unittest.TestCase):
+    def test_three_bands(self):
+        base = {"totalMonthlyCost": "100.00"}
+        for head, level in [("105.00", "pass"), ("120.00", "approve"), ("392.00", "reject")]:
+            with self.subTest(head=head):
+                self.assertEqual(cg.judge(CAT, base, {"totalMonthlyCost": head})["level"], level)
+
+    def test_other_json_shapes(self):
+        self.assertEqual(cg.monthly({"summary": {"totalMonthlyCost": "7.5"}}), 7.5)
+        with self.assertRaises(ValueError):
+            cg.monthly({})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,3 +1,11 @@
+# AI 수정 허용 설정 값의 검증(ops-agent 설계 G7). 값은 surface.auto.tfvars.json.
+module "surface" {
+  source = "./modules/surface"
+
+  rds_instance_class    = var.rds_instance_class
+  rds_allocated_storage = var.rds_allocated_storage
+}
+
 # --- Security Group -----------------------
 # EKS 노드에서만 5432 포트로 접근 허용
 resource "aws_security_group" "rds" {
@@ -60,9 +68,9 @@ module "rds" {
   engine_version = "17.9"
 
   # 인스턴스 스펙 & 스토리지
-  instance_class        = "db.t3.micro"
-  allocated_storage     = 20  # 초기
-  max_allocated_storage = 100 # 자동 확장 상한
+  instance_class        = module.surface.rds_instance_class
+  allocated_storage     = module.surface.rds_allocated_storage # 초기(surface.auto.tfvars.json)
+  max_allocated_storage = 100                                  # 자동 확장 상한
   storage_type          = "gp3"
   storage_encrypted     = true
 
@@ -151,7 +159,7 @@ module "rds_replica" {
   # Subnet group을 지정하는 경우, AWS 제약상 replicate_source_db는 identifier가 아니라 ARN이어야 함
   replicate_source_db = module.rds.db_instance_arn
 
-  instance_class = "db.t3.micro"
+  instance_class = module.surface.rds_instance_class
   storage_type   = "gp3"
 
   # Replica의 실제 운영 정책을 명시해 Primary와 동일한 인증·용량 확장 기준을 유지한다.
