@@ -11,7 +11,7 @@ for entry in pathlib.Path('/lib/apk/db/installed').read_text().split('\n\n'):
     if 'P' in fields:
         packages[fields['P']] = fields['V']
 assert packages['zlib'] == '1.4-r0'
-assert packages['libssl3'] == packages['libcrypto3'] == '3.5.9-r2'
+assert packages['libssl3'] == packages['libcrypto3'] == '3.5.10-r0'
 assert packages['musl'] == '1.2.6-r3'
 assert packages['krb5-libs'] == '1.22.3-r0'
 assert not any(name in packages for name in ('glibc', 'pcre2'))
