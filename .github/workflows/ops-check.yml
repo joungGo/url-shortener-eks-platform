@@ -1,10 +1,12 @@
 name: ops-check
 
 # AI가 바꿀 수 있는 값 파일의 형식·값·비용 검사(ops-agent 설계 G4·G7·G8).
-# pull_request_target: base 쪽 검사 코드에 PR의 "카탈로그 값 파일 내용"만 얹어 검사한다. PR 코드는 실행하지 않는다.
+# pull_request: 2026-12-02부터 public 저장소는 pull_request_target이 기본 차단되어 pull_request로 돈다.
+# workflow 파일은 PR 병합 커밋 것이지만 AI App은 .github/를 바꿀 수 없고(App 권한 403·S4), 사람이 바꾸면 CODEOWNERS 승인이 필요하다.
+# 검사 코드는 base.sha로 받아 돌리고 PR 코드는 실행하지 않는다(파일 목록·값 파일 내용만 API로 읽음).
 # 결과는 마지막 ops-check job 하나로 모은다(always: 건너뛴 검사가 통과로 처리되지 않게).
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
 permissions:

@@ -1,9 +1,11 @@
 name: ops-scope
 
 # AI App이 연 PR의 작성자·base·경로를 카탈로그 범위와 대조한다(ops-agent 설계 G1).
-# pull_request_target: base 쪽 workflow와 코드로 돌고, PR 코드는 받지도 실행하지도 않는다(파일 목록만 API로 읽음).
+# pull_request: 2026-12-02부터 public 저장소는 pull_request_target이 기본 차단되어 pull_request로 돈다.
+# workflow 파일은 PR 병합 커밋 것이지만 AI App은 .github/를 바꿀 수 없고(App 권한 403·S4), 사람이 바꾸면 CODEOWNERS 승인이 필요하다.
+# 검사 코드는 base.sha로 받아 돌리고 PR 코드는 실행하지 않는다(파일 목록·값 파일 내용만 API로 읽음).
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
 permissions:

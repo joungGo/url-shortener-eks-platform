@@ -15,7 +15,7 @@ AI 운영 에이전트([url-shortener-ops-agent](https://github.com/url-shortene
 | `surface/prod/owned/` | 승인 필요 값 파일. 위와 같음 |
 | `requests/` | 후속 실행 요청서. 요청 상태 Issue가 생기는 단계 전에는 받지 않는다(규칙 V6) |
 
-검사는 `pull_request_target`으로 **base 쪽 코드**에서 돌고, PR에서는 카탈로그 값 파일의 내용만 API로 읽는다. PR 코드는 실행하지 않는다.
+검사는 `pull_request`로 돌되 검사 코드는 **base 쪽(base.sha)**에서 받아 돌리고, PR에서는 카탈로그 값 파일의 내용만 API로 읽는다. PR 코드는 실행하지 않는다.
 첫 값 파일은 `terraform/surface.auto.tfvars.json`(RDS 인스턴스 종류·저장공간)이며, 값 검증은 `terraform/modules/surface`가 한다.
 
 시험: `python3 -m unittest discover -s ops/checks/tests`, `terraform -chdir=terraform/modules/surface test`

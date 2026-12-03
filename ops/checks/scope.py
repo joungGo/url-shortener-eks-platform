@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ops-scope: PR의 작성자·base·바뀐 경로를 카탈로그 범위와 대조한다(설계 G1).
 
-pull_request_target에서 base 쪽 코드로 돌고, PR 코드는 받지도 실행하지도 않는다(파일 목록만 API로 읽음).
+pull_request에서 base.sha 쪽 코드로 돌고, PR 코드는 받지도 실행하지도 않는다(파일 목록만 API로 읽음).
 규칙 S1 작성자, S2 base, S3 허용 경로, S4 금지 경로, S5 삭제·이름 변경, S6 운영 반영 PR.
 사람이 연 PR은 범위 검사를 하지 않고 통과시킨다(CODEOWNERS 승인으로 다룸, 결정 5 규칙 ①: 자동 병합은 AI App PR만).
 """
