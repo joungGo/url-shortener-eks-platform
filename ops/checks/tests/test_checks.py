@@ -54,6 +54,11 @@ class CatalogTest(unittest.TestCase):
         data = json.loads((c.ROOT / TF).read_text(encoding="utf-8"))
         self.assertEqual(c.validate(c.schema_for(CAT, TF), data), [])
 
+    def test_unquoted_brackets_rejected_like_pyyaml(self):
+        with self.assertRaises(ValueError):
+            c.parse_yaml("a: [x[bot]]\n")
+        self.assertEqual(c.parse_yaml("a: ['x[bot]']\n"), {"a": ["x[bot]"]})
+
     def test_glob(self):
         self.assertTrue(c.glob_match(".github/workflows/x.yml", ".github/**"))
         self.assertTrue(c.glob_match("cluster-addons/x/rbac-read.yaml", "**/rbac*.yaml"))

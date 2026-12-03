@@ -31,7 +31,11 @@ def _scalar(v: str) -> Any:
         return v[1:-1]
     if v.startswith("[") and v.endswith("]"):
         inner = v[1:-1].strip()
-        return [] if not inner else [_scalar(x) for x in inner.split(",")]
+        items = [x.strip() for x in inner.split(",")] if inner else []
+        for x in items:  # YAML에서 따옴표 없는 [ ] { }는 흐름 문법이라 값이 아님(PyYAML과 같게 거절)
+            if x and x[0] not in "'\"" and any(ch in x for ch in "[]{}"):
+                raise ValueError(f"따옴표 없는 괄호가 든 목록 값: {x}")
+        return [_scalar(x) for x in items]
     if v in ("true", "false"):
         return v == "true"
     if re.fullmatch(r"-?\d+", v):

@@ -28,7 +28,7 @@ surfaces:
 
 # AI App이 여는 PR의 경로 범위(설계 G1). 사람이 연 PR은 CODEOWNERS 승인으로 다룬다.
 scope:
-  app_logins: [url-shortener-hermes-pr[bot]]
+  app_logins: ['url-shortener-hermes-pr[bot]']
   # 어느 base에서도 AI App이 바꿀 수 없는 경로
   forbidden:
     - .github/**
