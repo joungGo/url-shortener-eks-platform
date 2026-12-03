@@ -5,6 +5,7 @@
 version: 1
 
 # 값 파일. 파일마다 허용 키만 받고(그 밖의 키는 거절), 키마다 형식·범위를 둔다.
+# reversible: false인 키는 되돌리기 PR 대상이 아니다(없으면 되돌릴 수 있음). grow_only 키는 반드시 false.
 surfaces:
   terraform/surface.auto.tfvars.json:
     format: json
@@ -24,6 +25,7 @@ surfaces:
         minimum: 20
         maximum: 100
         grow_only: true
+        reversible: false   # 줄일 수 없어 되돌리기 PR을 열지 않는다(설계 R4). 승인 필요 파일에만 둔다
   # ops/surface/prod/open/(승인 불필요)와 owned/(승인 필요)의 값 파일은 배포와 연결하는 단계에서 추가한다(2단계-3 결정 2).
 
 # AI App이 여는 PR의 경로 범위(설계 G1). 사람이 연 PR은 CODEOWNERS 승인으로 다룬다.

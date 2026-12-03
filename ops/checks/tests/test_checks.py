@@ -59,6 +59,21 @@ class CatalogTest(unittest.TestCase):
             c.parse_yaml("a: [x[bot]]\n")
         self.assertEqual(c.parse_yaml("a: ['x[bot]']\n"), {"a": ["x[bot]"]})
 
+    def test_grow_only_keys_are_not_reversible(self):
+        for surface, spec in CAT["surfaces"].items():
+            for k, ks in spec["keys"].items():
+                if ks.get("grow_only"):
+                    self.assertIs(ks.get("reversible"), False, f"{surface}:{k}")
+                    self.assertEqual(spec.get("approval"), "owner", "되돌릴 수 없는 값은 승인 필요 파일에만")
+
+    def test_annotation_is_one_escaped_line(self):
+        line = c.annotation("error", "ops-finding", {"rule": "V3", "field": "a\n::warning::x%", "reason": "r"})
+        self.assertTrue(line.startswith("::error title=ops-finding::"))
+        self.assertNotIn("\n", line)
+        self.assertIn("x%25", line)  # %는 이스케이프, 줄바꿈은 JSON이 \\n으로 바꿔 한 줄 유지
+        with self.assertRaises(ValueError):
+            c.annotation("debug", "ops-finding", {})
+
     def test_glob(self):
         self.assertTrue(c.glob_match(".github/workflows/x.yml", ".github/**"))
         self.assertTrue(c.glob_match("cluster-addons/x/rbac-read.yaml", "**/rbac*.yaml"))

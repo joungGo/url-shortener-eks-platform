@@ -70,6 +70,7 @@ def main() -> int:
     res = judge(cat, json.loads(a.base.read_text()), json.loads(a.head.read_text()))
     text = summary(res)
     print(text)
+    print(c.annotation("error" if res["level"] == "reject" else "notice", "ops-cost", dict(res, check="ops-check/cost")), flush=True)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
             fh.write(text)
