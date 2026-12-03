@@ -30,8 +30,8 @@ AI ECR을 새로 만들었다면 과거 digest는 존재하지 않는다. main�
 
 ```bash
 git fetch origin main
-gh workflow run ai-ops-image.yml --repo joungGo/url-shortener-eks-platform --ref main -f publish=true
-gh run list --repo joungGo/url-shortener-eks-platform --workflow ai-ops-image.yml --limit 5 \
+gh workflow run ai-ops-image.yml --repo url-shortener-platform/url-shortener-eks-platform --ref main -f publish=true
+gh run list --repo url-shortener-platform/url-shortener-eks-platform --workflow ai-ops-image.yml --limit 5 \
   --json databaseId,headSha,status,conclusion,url
 ```
 
@@ -42,8 +42,8 @@ AI_IMAGE_RUN_ID=REPLACE_WITH_VERIFIED_RUN_ID
 AI_LIFECYCLE_DIR="$HOME/.local/share/url-shortener-ai-ops/lifecycle-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$AI_LIFECYCLE_DIR"
 chmod 700 "$AI_LIFECYCLE_DIR"
-gh run view "$AI_IMAGE_RUN_ID" --repo joungGo/url-shortener-eks-platform --json status,conclusion,headSha
-gh run download "$AI_IMAGE_RUN_ID" --repo joungGo/url-shortener-eks-platform \
+gh run view "$AI_IMAGE_RUN_ID" --repo url-shortener-platform/url-shortener-eks-platform --json status,conclusion,headSha
+gh run download "$AI_IMAGE_RUN_ID" --repo url-shortener-platform/url-shortener-eks-platform \
   --pattern "ai-ops-image-${AI_IMAGE_RUN_ID}-*" --dir "$AI_LIFECYCLE_DIR/image"
 ```
 
