@@ -1,0 +1,66 @@
+name: ops-notify
+
+# AI App이 연 값 PR의 필수 검사(ops-scope·ops-check·C03)가 모두 끝나면 ops-exec의 ops-notify를 부른다(ops-agent 설계 G5, 2단계-5).
+# ops-exec는 요청 상태 Issue를 확인하고 같은 Slack 스레드에서 에이전트에게 "이어보기"를 알린다. 판정은 에이전트가 GitHub에서 다시 읽는다.
+# workflow_run은 main의 이 파일로 돈다. PR 코드는 받지 않고(main 체크아웃), PR 정보·check run만 API로 읽는다.
+# ops-gate App(ops-exec actions 쓰기) 키는 이 저장소 secret OPS_GATE_PRIVATE_KEY, client ID는 변수 OPS_GATE_CLIENT_ID.
+on:
+  workflow_run:
+    workflows: ["ops-check", "ops-scope", "AI 운영 조사 로컬 검사"]
+    types: [completed]
+
+permissions:
+  contents: read
+  checks: read
+  pull-requests: read
+
+concurrency:
+  group: ops-notify-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      startsWith(github.event.workflow_run.head_branch, 'ops/op-') &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: main 코드 체크아웃(PR 코드는 받지 않음)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: PyYAML(해시 고정) 설치
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --only-binary=:all: -r ops/checks/requirements.lock
+      - name: 필수 검사 판정
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        run: '"$RUNNER_TEMP/venv/bin/python" ops/checks/notify_gate.py'
+      - name: ops-gate 토큰(ops-exec actions 쓰기만)
+        if: steps.gate.outputs.ready == 'true'
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.OPS_GATE_CLIENT_ID }}
+          private-key: ${{ secrets.OPS_GATE_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ops-exec
+          permission-actions: write
+      - name: ops-exec ops-notify 부르기
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          OWNER: ${{ github.repository_owner }}
+          RID: ${{ steps.gate.outputs.request_id }}
+          PR: ${{ steps.gate.outputs.pr }}
+          SHA: ${{ steps.gate.outputs.sha }}
+          OVERALL: ${{ steps.gate.outputs.overall }}
+        run: gh workflow run ops-notify.yml -R "$OWNER/ops-exec" --ref main -f request_id="$RID" -f pr="$PR" -f sha="$SHA" -f overall="$OVERALL"

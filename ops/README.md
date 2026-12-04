@@ -22,3 +22,4 @@ AI 운영 에이전트([url-shortener-ops-agent](https://github.com/url-shortene
 
 거절 이유는 사람용 요약(step summary)과 함께 **기계가 읽는 annotation**으로도 남긴다: 제목 `ops-finding`(본문 JSON `{rule, field, reason, allowed, check}`), 비용은 `ops-cost`(`{level, delta_usd, …}`).
 에이전트는 hermes-pr App(checks:read)으로 이 annotation을 읽어 값을 고쳐 다시 낸다(설계 G5, 2회까지). 카탈로그의 `reversible: false` 키는 되돌리기 PR을 열지 않는다(설계 R4).
+검사가 끝나면 `ops-notify`(workflow_run, main의 파일)가 `notify_gate.py`로 필수 검사 3개(ops-scope·ops-check·C03)의 완료와 판정을 보고, ops-gate App(ops-exec actions 쓰기만)으로 비공개 ops-exec의 `ops-notify`를 부른다. ops-exec는 같은 Slack 스레드에서 에이전트에게 "이어보기"를 알리고, 에이전트는 판정을 GitHub에서 다시 읽는다(2단계-5). PR 코드는 받지 않는다.
