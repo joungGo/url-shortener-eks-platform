@@ -5,6 +5,8 @@ name: ops-automerge
 # ops-merge 토큰이라 병합 뒤 push workflow가 돈다. ops-merge는 ops-lock의 우회 대상(PR에서만)이고 ops-main에는 우회가 없다.
 # 저장소 변수 OPS_AUTOMERGE: off(기본, 아무것도 안 함) / lock-test(lock-test 대상만) / on(main·lock-test).
 # 예약 실행(15분)은 놓친 workflow_run을 다시 보고, 두 장치가 빠진 브랜치가 있으면 병합 0회와 실패 표시를 한다(설계 reconcile 역할 중 병합 부분).
+# 대상 브랜치보다 뒤처진 PR은 병합 대신 ops-merge로 갱신(update-branch)만 하고, 갱신 커밋의 검사가 끝나면 다시 판정한다.
+# 대상 브랜치의 workflow 파일 변경을 끌어오는 갱신은 ops-merge에 workflows 권한이 없어 거절된다(그때는 사람이 갱신).
 # ops-merge 키는 환경 ops-merge(main에서만)의 secret OPS_MERGE_PRIVATE_KEY, client ID는 그 환경 변수 OPS_MERGE_CLIENT_ID.
 on:
   workflow_run:
@@ -70,20 +72,33 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-pull-requests: write
-      - name: head SHA를 지정해 병합(그 사이 새 커밋이 오면 GitHub가 거절)
+      - name: head SHA를 지정해 병합·갱신(그 사이 새 커밋이 오면 GitHub가 거절)
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           REPO: ${{ github.repository }}
           MERGES: ${{ needs.gate.outputs.merges }}
         run: |
           fail=0
-          while read -r pr sha; do
+          while read -r action pr sha; do
             [ -n "$pr" ] || continue
-            if gh api -X PUT "repos/$REPO/pulls/$pr/merge" -f sha="$sha" -f merge_method=merge --jq '"PR #'"$pr"' 병합 \(.sha)"'; then
-              echo "- PR #$pr 병합" >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "::warning title=ops-automerge::PR #$pr 병합 거절(규칙·새 커밋). 병합 0회"
-              fail=1
-            fi
-          done < <(python3 -c 'import json,os; [print(m["pr"], m["sha"]) for m in json.loads(os.environ["MERGES"])]')
+            case "$action" in
+              merge)
+                if gh api -X PUT "repos/$REPO/pulls/$pr/merge" -f sha="$sha" -f merge_method=merge --jq '"PR #'"$pr"' 병합 \(.sha)"'; then
+                  echo "- PR #$pr 병합" >> "$GITHUB_STEP_SUMMARY"
+                else
+                  echo "::warning title=ops-automerge::PR #$pr 병합 거절(규칙·새 커밋). 병합 0회"
+                  fail=1
+                fi ;;
+              update)
+                if gh api -X PUT "repos/$REPO/pulls/$pr/update-branch" -f expected_head_sha="$sha" --jq '"PR #'"$pr"' 갱신 요청: \(.message)"'; then
+                  echo "- PR #$pr 갱신(검사 뒤 다시 판정)" >> "$GITHUB_STEP_SUMMARY"
+                else
+                  echo "::warning title=ops-automerge::PR #$pr 갱신 거절(충돌·새 커밋·workflow 파일). 사람이 갱신"
+                  fail=1
+                fi ;;
+              *)
+                echo "::error title=ops-automerge::모르는 동작 $action(PR #$pr)"
+                fail=1 ;;
+            esac
+          done < <(python3 -c 'import json,os; [print(m["action"], m["pr"], m["sha"]) for m in json.loads(os.environ["MERGES"])]')
           exit $fail
