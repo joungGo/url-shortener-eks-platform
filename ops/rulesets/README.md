@@ -1,0 +1,26 @@
+# 자동 병합 보호 룰셋(ops-agent 설계 결정 5, 2단계-6)
+
+승인 0명인 모든 순간에 두 장치가 켜져 있어야 한다. 룰셋은 사용자가 GitHub 화면에서 만들고(API로 보호 설정을 바꾸지 않음),
+이 폴더의 JSON은 화면 입력과 대조하는 기준이다. `ops/checks/automerge_gate.py`가 매번 브랜치 규칙 API로 두 장치를 확인한다.
+
+| 파일 | 장치 | 내용 |
+|---|---|---|
+| `ops-main.<branch>.json` | 코드 소유자 승인 | PR 필수(승인 0명), 코드 소유자 승인, 새 push에 승인 취소, 필수 검사 `ops-scope`·`ops-check`·`C03 Main PR Gate` 출처 GitHub Actions(15368) 고정, 최신 base 필요(strict). **우회 없음** |
+| `ops-lock.<branch>.json` | 직접 push 차단 | Restrict updates. 우회는 ops-merge App(6041217)과 저장소 관리자(역할 5), **둘 다 PR에서만** |
+| `snapshot-main-20261204.json` | 원복 기준 | 바꾸기 전 main 클래식 보호(승인 1, 새 push에 승인 취소, C03 strict, force push·삭제 금지) |
+
+역할 나눔: 클래식 보호는 C03·strict·force push 금지, 룰셋은 코드 소유자 승인·검사 출처 고정·push 차단.
+
+## 적용 순서
+1. 이 PR을 지금 보호(클래식 승인 1)로 병합. 환경 `ops-merge`(main에서만)와 키, 변수 `OPS_AUTOMERGE=off`.
+2. lock-test를 main 기준으로 다시 만들고 `*.lock-test.json` 두 룰셋을 화면에서 만든다.
+3. lock-test 시험(`OPS_AUTOMERGE=lock-test`): 공격 8종 모두 거부, 정상 2종 병합, 장치 하나를 끄면 자동 병합 0회. 하나라도 다르면 중단.
+   - 공격: ① hermes-pr 직접 push ② hermes-pr 병합 ③ ops-merge가 승인 안 된 승인 필요 PR 병합 ④ 혼합 PR(담당자 있는 파일 포함) ⑤ 검사 실패 PR
+     ⑥ ops-merge의 PR 없는 push ⑦ 승인 뒤 새 push ⑧ 관리자 직접 push(사용자)
+   - 정상: ㉠ 승인 불필요 PR 자동 병합 ㉡ 승인 완료된 승인 필요 PR 병합. ㉢ promote/* 갱신은 승격 경로(2단계-8)에서 시험.
+4. main에 `*.main.json` 두 룰셋 → rules API 결과가 lock-test와 같은지 대조.
+5. Hermes 정지 → 클래식 승인 1→0(사용자) → 바로 ②③⑥ 다시 시험. 하나라도 통과하면 즉시 0→1.
+6. `OPS_AUTOMERGE=on` → 승인 불필요 PR 1건 자동 병합 확인.
+
+## 되돌리기(이 순서)
+`OPS_AUTOMERGE=off` → 클래식 승인 0→1 → ops-lock 우회에서 ops-merge 제거 → App 정지·룰셋 해제.
