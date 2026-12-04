@@ -1,0 +1,89 @@
+name: ops-automerge
+
+# AI App이 연 승인 불필요(CODEOWNERS 담당자 없음) 값 PR의 자동 병합(ops-agent 설계 G3·결정 5, 2단계-6).
+# 판정은 ops/checks/automerge_gate.py가 하고(조건은 그 파일 머리말), 병합은 ops-merge App 토큰으로 head SHA를 지정해 한다.
+# ops-merge 토큰이라 병합 뒤 push workflow가 돈다. ops-merge는 ops-lock의 우회 대상(PR에서만)이고 ops-main에는 우회가 없다.
+# 저장소 변수 OPS_AUTOMERGE: off(기본, 아무것도 안 함) / lock-test(lock-test 대상만) / on(main·lock-test).
+# 예약 실행(15분)은 놓친 workflow_run을 다시 보고, 두 장치가 빠진 브랜치가 있으면 병합 0회와 실패 표시를 한다(설계 reconcile 역할 중 병합 부분).
+# ops-merge 키는 환경 ops-merge(main에서만)의 secret OPS_MERGE_PRIVATE_KEY, client ID는 그 환경 변수 OPS_MERGE_CLIENT_ID.
+on:
+  workflow_run:
+    workflows: ["ops-check", "ops-scope", "AI 운영 조사 로컬 검사"]
+    types: [completed]
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  checks: read
+  pull-requests: read
+
+concurrency:
+  group: ops-automerge
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    if: >-
+      (vars.OPS_AUTOMERGE == 'lock-test' || vars.OPS_AUTOMERGE == 'on') &&
+      (github.event_name != 'workflow_run' || (
+        github.event.workflow_run.event == 'pull_request' &&
+        startsWith(github.event.workflow_run.head_branch, 'ops/op-') &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      merges: ${{ steps.gate.outputs.merges }}
+      count: ${{ steps.gate.outputs.count }}
+    steps:
+      - name: main 코드 체크아웃(PR 코드는 받지 않음)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: 병합 대상 판정(두 장치·검사·비용·CODEOWNERS)
+        id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OPS_AUTOMERGE: ${{ vars.OPS_AUTOMERGE }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        run: python3 ops/checks/automerge_gate.py
+
+  merge:
+    needs: gate
+    if: needs.gate.outputs.count != '' && needs.gate.outputs.count != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: ops-merge
+    steps:
+      - name: ops-merge 토큰(이 저장소 contents·pull-requests 쓰기만)
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.OPS_MERGE_CLIENT_ID }}
+          private-key: ${{ secrets.OPS_MERGE_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: head SHA를 지정해 병합(그 사이 새 커밋이 오면 GitHub가 거절)
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          MERGES: ${{ needs.gate.outputs.merges }}
+        run: |
+          fail=0
+          while read -r pr sha; do
+            [ -n "$pr" ] || continue
+            if gh api -X PUT "repos/$REPO/pulls/$pr/merge" -f sha="$sha" -f merge_method=merge --jq '"PR #'"$pr"' 병합 \(.sha)"'; then
+              echo "- PR #$pr 병합" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning title=ops-automerge::PR #$pr 병합 거절(규칙·새 커밋). 병합 0회"
+              fail=1
+            fi
+          done < <(python3 -c 'import json,os; [print(m["pr"], m["sha"]) for m in json.loads(os.environ["MERGES"])]')
+          exit $fail

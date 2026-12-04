@@ -1,0 +1,164 @@
+"""ops-automerge 판정 시험(네트워크 없음). 조건 하나라도 어긋나면 병합 대상이 0건이어야 한다."""
+from __future__ import annotations
+
+import base64
+import json
+import sys
+import unittest
+import urllib.error
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import automerge_gate as ag  # noqa: E402
+import catalog as c  # noqa: E402
+
+REPO = "org/platform"
+BOT = "url-shortener-hermes-pr[bot]"
+SHA = "b" * 40
+BRANCH = "ops/op-1234abcd-1796351617"
+OPEN_FILE = "ops/surface/prod/open/app.json"
+OWNED_FILE = "terraform/surface.auto.tfvars.json"
+CODEOWNERS = (c.ROOT / ".github" / "CODEOWNERS").read_text(encoding="utf-8")
+
+
+def run(i, name, concl):
+    return {"id": i, "name": name, "status": "completed", "conclusion": concl}
+
+
+ALL_OK = [run(1, "ops-scope", "success"), run(2, "ops-check", "success"), run(3, "C03 Main PR Gate", "success"),
+          run(4, ag.COST_RUN, "skipped")]
+
+RULES_OK = [
+    {"type": "pull_request", "parameters": {"require_code_owner_review": True, "dismiss_stale_reviews_on_push": True,
+                                            "required_approving_review_count": 0}},
+    {"type": "required_status_checks", "parameters": {"required_status_checks": [
+        {"context": n, "integration_id": 15368} for n in ("ops-scope", "ops-check", "C03 Main PR Gate")]}},
+    {"type": "update", "parameters": {"update_allows_fetch_and_merge": False}},
+]
+
+
+def pr(number=70, base="lock-test", login=BOT, branch=BRANCH, sha=SHA, repo=REPO):
+    return {"number": number, "state": "open", "draft": False, "user": {"login": login},
+            "base": {"ref": base}, "head": {"ref": branch, "sha": sha, "repo": {"full_name": repo}}}
+
+
+class Fake:
+    def __init__(self, pulls, files=(OPEN_FILE,), runs=ALL_OK, rules=RULES_OK, codeowners=CODEOWNERS, errors=(),
+                 cost_annotations=()):
+        self.pulls, self.files, self.runs, self.rules = list(pulls), list(files), runs, rules
+        self.codeowners, self.errors, self.cost = codeowners, list(errors), list(cost_annotations)
+
+    def get(self, path):
+        if path.startswith(f"/repos/{REPO}/rules/branches/"):
+            return self.rules
+        if path.startswith(f"/repos/{REPO}/pulls?"):
+            return self.pulls
+        if path.startswith(f"/repos/{REPO}/pulls/") and "/files?" in path:
+            return [{"filename": f} for f in self.files] if "page=1" in path else []
+        if path == f"/repos/{REPO}/commits/{SHA}/check-runs?per_page=100":
+            return {"check_runs": self.runs}
+        if path.startswith(f"/repos/{REPO}/check-runs/") and path.endswith("/annotations?per_page=50"):
+            return self.cost
+        if path.startswith(f"/repos/{REPO}/contents/.github%2FCODEOWNERS") or path.startswith(f"/repos/{REPO}/contents/.github/CODEOWNERS"):
+            return {"content": base64.b64encode(self.codeowners.encode()).decode()}
+        if path.startswith(f"/repos/{REPO}/codeowners/errors"):
+            return {"errors": self.errors}
+        raise AssertionError(path)
+
+
+def go(fake, mode="lock-test", event="workflow_run"):
+    env = {"OPS_AUTOMERGE": mode, "EVENT_NAME": event, "HEAD_BRANCH": BRANCH, "HEAD_SHA": SHA, "HEAD_REPO": REPO}
+    return ag.run(env, REPO, get=fake.get, app_logins=[BOT])
+
+
+class AutomergeGateTest(unittest.TestCase):
+    def test_open_file_pr_with_both_devices_merges(self):
+        merges, log, broken = go(Fake([pr()]))
+        self.assertEqual(merges, [{"pr": 70, "sha": SHA, "base": "lock-test"}], log)
+        self.assertEqual(broken, [])
+
+    def test_mode_limits_branches(self):
+        self.assertEqual(go(Fake([pr()]), mode="off")[0], [])
+        self.assertEqual(go(Fake([pr(base="main")]), mode="lock-test")[0], [], "lock-test 모드는 main을 병합하지 않는다")
+        self.assertEqual(len(go(Fake([pr(base="main")]), mode="on")[0]), 1)
+        self.assertEqual(go(Fake([pr()]), mode="yes")[0], [], "모르는 값은 끔으로 본다")
+
+    def test_owned_or_mixed_files_need_human(self):
+        for files in ((OWNED_FILE,), (OPEN_FILE, OWNED_FILE), (OPEN_FILE, ".github/workflows/x.yml")):
+            merges, log, _ = go(Fake([pr()], files=files))
+            self.assertEqual(merges, [], files)
+            self.assertIn("담당자 있는 파일", log[-1])
+
+    def test_not_ai_pr_or_stale_head(self):
+        self.assertEqual(go(Fake([pr(login="someone")]))[0], [])
+        self.assertEqual(go(Fake([pr(sha="c" * 40)]))[0], [], "PR head가 바뀌면 그 커밋의 run이 판정한다")
+        self.assertEqual(go(Fake([pr(repo="fork/platform")]))[0], [])
+
+    def test_checks_and_cost(self):
+        bad = [run(1, "ops-scope", "success"), run(2, "ops-check", "failure"), run(3, "C03 Main PR Gate", "success")]
+        self.assertEqual(go(Fake([pr()], runs=bad))[0], [])
+        cost_run = ALL_OK[:3] + [run(9, ag.COST_RUN, "success")]
+        ann = [{"title": "ops-cost", "message": json.dumps({"level": "approve"})}]
+        merges, log, _ = go(Fake([pr()], runs=cost_run, cost_annotations=ann))
+        self.assertEqual(merges, [])
+        self.assertIn("비용 등급 approve", log[-1])
+        self.assertEqual(go(Fake([pr()], runs=cost_run, cost_annotations=[]))[0], [], "등급을 못 읽으면 병합 안 함")
+        ok = [{"title": "ops-cost", "message": json.dumps({"level": "pass"})}]
+        self.assertEqual(len(go(Fake([pr()], runs=cost_run, cost_annotations=ok))[0]), 1)
+
+    def test_missing_device_blocks_and_marks_broken(self):
+        for drop in ("pull_request", "required_status_checks", "update"):
+            rules = [r for r in RULES_OK if r["type"] != drop]
+            merges, log, broken = go(Fake([pr()], rules=rules))
+            self.assertEqual((merges, broken), ([], ["lock-test"]), drop)
+        unpinned = [RULES_OK[0], {"type": "required_status_checks", "parameters": {"required_status_checks": [
+            {"context": n} for n in ("ops-scope", "ops-check", "C03 Main PR Gate")]}}, RULES_OK[2]]
+        self.assertEqual(go(Fake([pr()], rules=unpinned))[2], ["lock-test"], "출처를 고정하지 않은 검사는 장치로 치지 않는다")
+        no_dismiss = [{"type": "pull_request", "parameters": {"require_code_owner_review": True}}] + RULES_OK[1:]
+        self.assertEqual(go(Fake([pr()], rules=no_dismiss))[2], ["lock-test"])
+
+    def test_codeowners_errors_or_unknown_pattern(self):
+        self.assertEqual(go(Fake([pr()], errors=[{"line": 1}]))[0], [])
+        self.assertEqual(go(Fake([pr()], codeowners="* @org/ops-admins\n/ops/**/open/\n"))[0], [], "모르는 모양은 병합 안 함")
+
+    def test_codeowners_last_match_wins(self):
+        rules = ag.codeowners_rules(CODEOWNERS)
+        self.assertEqual(ag.owners_for(OPEN_FILE, rules), [])
+        self.assertEqual(ag.owners_for("ops/requests/x.json", rules), [])
+        self.assertEqual(ag.owners_for(OWNED_FILE, rules), ["@url-shortener-platform/ops-admins"])
+        self.assertEqual(ag.owners_for("ops/surface/prod/owned/x.yaml", rules), ["@url-shortener-platform/ops-admins"])
+
+    def test_schedule_scans_open_ai_prs(self):
+        human = pr(number=71, branch="feature/x")
+        merges, log, _ = go(Fake([pr(), human]), event="schedule")
+        self.assertEqual([m["pr"] for m in merges], [70])
+
+    def test_open_surface_is_codeowner_free_and_valid(self):
+        cat = c.load()
+        self.assertEqual(cat["surfaces"][OPEN_FILE]["approval"], "none")
+        self.assertEqual(ag.owned_files(list(cat["surfaces"]), CODEOWNERS), [OWNED_FILE],
+                         "카탈로그 approval과 CODEOWNERS 담당자가 맞아야 한다")
+        data = json.loads((c.ROOT / OPEN_FILE).read_text(encoding="utf-8"))
+        self.assertEqual(c.validate(c.schema_for(cat, OPEN_FILE), data), [])
+
+    def test_codeowners_404_falls_through(self):
+        def get(path):
+            raise urllib.error.HTTPError(path, 404, "nf", None, None)
+        self.assertIsNone(ag.read_codeowners_with(get, REPO)("main"))
+
+    def test_ruleset_files_have_both_devices(self):
+        for b in ("lock-test", "main"):
+            rules = []
+            for name in (f"ops-main.{b}.json", f"ops-lock.{b}.json"):
+                rs = json.loads((c.ROOT / "ops" / "rulesets" / name).read_text(encoding="utf-8"))
+                self.assertEqual(rs["conditions"]["ref_name"]["include"], [f"refs/heads/{b}"])
+                rules += rs["rules"]
+            self.assertEqual(ag.device_gaps(rules), [], b)
+            main_rs = json.loads((c.ROOT / "ops" / "rulesets" / f"ops-main.{b}.json").read_text(encoding="utf-8"))
+            self.assertEqual(main_rs["bypass_actors"], [], "ops-main은 우회 없음")
+            lock = json.loads((c.ROOT / "ops" / "rulesets" / f"ops-lock.{b}.json").read_text(encoding="utf-8"))
+            self.assertTrue(all(a["bypass_mode"] == "pull_request" for a in lock["bypass_actors"]), "우회는 PR에서만")
+
+
+if __name__ == "__main__":
+    unittest.main()

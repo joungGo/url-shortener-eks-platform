@@ -26,7 +26,20 @@ surfaces:
         maximum: 100
         grow_only: true
         reversible: false   # 줄일 수 없어 되돌리기 PR을 열지 않는다(설계 R4). 승인 필요 파일에만 둔다
-  # ops/surface/prod/open/(승인 불필요)와 owned/(승인 필요)의 값 파일은 배포와 연결하는 단계에서 추가한다(2단계-3 결정 2).
+  # 승인 불필요(CODEOWNERS 담당자 없음) 값 파일. 검사를 통과한 AI App PR은 ops-automerge가 병합한다(2단계-6, 결정 5).
+  # 배포 연결은 2단계-8에서 한다. 그 전까지는 값만 바뀌고 실제 반영은 없다(apply: none).
+  ops/surface/prod/open/app.json:
+    format: json
+    approval: none
+    apply: none
+    keys:
+      api_replicas:
+        action: api_replicas
+        description: API 파드 수(2단계-8에서 배포와 연결, 그 전에는 반영 없음)
+        type: integer
+        minimum: 2
+        maximum: 4
+  # owned/(승인 필요)의 값 파일은 배포와 연결하는 단계에서 추가한다(2단계-3 결정 2).
 
 # AI App이 여는 PR의 경로 범위(설계 G1). 사람이 연 PR은 CODEOWNERS 승인으로 다룬다.
 scope:
