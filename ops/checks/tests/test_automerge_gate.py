@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import automerge_gate as ag  # noqa: E402
 import catalog as c  # noqa: E402
+import ruleset_compare as rc  # noqa: E402
 
 REPO = "org/platform"
 BOT = "url-shortener-hermes-pr[bot]"
@@ -44,9 +45,10 @@ def pr(number=70, base="lock-test", login=BOT, branch=BRANCH, sha=SHA, repo=REPO
 
 class Fake:
     def __init__(self, pulls, files=(OPEN_FILE,), runs=ALL_OK, rules=RULES_OK, codeowners=CODEOWNERS, errors=(),
-                 cost_annotations=()):
+                 cost_annotations=(), behind=0):
         self.pulls, self.files, self.runs, self.rules = list(pulls), list(files), runs, rules
         self.codeowners, self.errors, self.cost = codeowners, list(errors), list(cost_annotations)
+        self.behind = behind
 
     def get(self, path):
         if path.startswith(f"/repos/{REPO}/rules/branches/"):
@@ -63,6 +65,8 @@ class Fake:
             return {"content": base64.b64encode(self.codeowners.encode()).decode()}
         if path.startswith(f"/repos/{REPO}/codeowners/errors"):
             return {"errors": self.errors}
+        if path.startswith(f"/repos/{REPO}/compare/") and path.endswith(f"...{SHA}"):
+            return {"behind_by": self.behind} if self.behind is not None else {}
         raise AssertionError(path)
 
 
@@ -74,7 +78,7 @@ def go(fake, mode="lock-test", event="workflow_run"):
 class AutomergeGateTest(unittest.TestCase):
     def test_open_file_pr_with_both_devices_merges(self):
         merges, log, broken = go(Fake([pr()]))
-        self.assertEqual(merges, [{"pr": 70, "sha": SHA, "base": "lock-test"}], log)
+        self.assertEqual(merges, [{"pr": 70, "sha": SHA, "base": "lock-test", "action": "merge"}], log)
         self.assertEqual(broken, [])
 
     def test_mode_limits_branches(self):
@@ -128,6 +132,17 @@ class AutomergeGateTest(unittest.TestCase):
         self.assertEqual(ag.owners_for(OWNED_FILE, rules), ["@url-shortener-platform/ops-admins"])
         self.assertEqual(ag.owners_for("ops/surface/prod/owned/x.yaml", rules), ["@url-shortener-platform/ops-admins"])
 
+    def test_behind_pr_is_updated_not_merged(self):
+        merges, log, broken = go(Fake([pr()], behind=2))
+        self.assertEqual(merges, [{"pr": 70, "sha": SHA, "base": "lock-test", "action": "update"}], log)
+        self.assertIn("뒤처짐", log[-1])
+        self.assertEqual(go(Fake([pr()], behind=None))[0], [], "비교 결과를 못 읽으면 아무것도 안 함")
+        self.assertEqual(go(Fake([pr()], files=(OWNED_FILE,), behind=2))[0], [], "승인 필요 PR은 갱신도 안 함")
+        bad = [run(1, "ops-scope", "success"), run(2, "ops-check", "failure"), run(3, "C03 Main PR Gate", "success")]
+        self.assertEqual(go(Fake([pr()], runs=bad, behind=2))[0], [], "검사 실패 PR은 갱신도 안 함")
+        rules = [r for r in RULES_OK if r["type"] != "update"]
+        self.assertEqual(go(Fake([pr()], rules=rules, behind=2))[0], [], "장치가 빠지면 갱신도 안 함")
+
     def test_schedule_scans_open_ai_prs(self):
         human = pr(number=71, branch="feature/x")
         merges, log, _ = go(Fake([pr(), human]), event="schedule")
@@ -158,6 +173,29 @@ class AutomergeGateTest(unittest.TestCase):
             self.assertEqual(main_rs["bypass_actors"], [], "ops-main은 우회 없음")
             lock = json.loads((c.ROOT / "ops" / "rulesets" / f"ops-lock.{b}.json").read_text(encoding="utf-8"))
             self.assertTrue(all(a["bypass_mode"] == "pull_request" for a in lock["bypass_actors"]), "우회는 PR에서만")
+
+    def test_main_and_lock_test_rulesets_differ_only_in_branch(self):
+        for kind in rc.KINDS:
+            m = json.loads((rc.RULESETS / f"{kind}.main.json").read_text(encoding="utf-8"))
+            t = json.loads((rc.RULESETS / f"{kind}.lock-test.json").read_text(encoding="utf-8"))
+            t["conditions"]["ref_name"]["include"] = ["refs/heads/main"]
+            self.assertEqual(rc.diff(m, t), [], kind)
+
+    def test_ruleset_compare_ignores_bypass_order_but_not_content(self):
+        ref = json.loads((rc.RULESETS / "ops-lock.main.json").read_text(encoding="utf-8"))
+        api = json.loads(json.dumps(ref))
+        api["id"], api["name"] = 1, "다른 이름"
+        api["bypass_actors"].reverse()
+        self.assertEqual(rc.diff(ref, api), [])
+        api["bypass_actors"][0]["bypass_mode"] = "always"
+        self.assertEqual(len(rc.diff(ref, api)), 1)
+        api = json.loads(json.dumps(ref))
+        api["id"], api["rules"] = 1, []
+        listing = [{"id": 1}]
+
+        def get(path):
+            return listing if path.endswith("/rulesets?per_page=100") else api
+        self.assertTrue(rc.compare_branch("main", REPO, get), "규칙이 빠진 룰셋은 같지 않음")
 
 
 if __name__ == "__main__":

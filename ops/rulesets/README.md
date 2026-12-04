@@ -1,7 +1,7 @@
 # 자동 병합 보호 룰셋(ops-agent 설계 결정 5, 2단계-6)
 
 승인 0명인 모든 순간에 두 장치가 켜져 있어야 한다. 룰셋은 사용자가 GitHub 화면에서 만들고(API로 보호 설정을 바꾸지 않음),
-이 폴더의 JSON은 화면 입력과 대조하는 기준이다. `ops/checks/automerge_gate.py`가 매번 브랜치 규칙 API로 두 장치를 확인한다.
+이 폴더의 JSON은 화면 입력과 대조하는 기준이다(GitHub가 채우는 기본값까지 실제 API 결과와 같게 둔다). `ops/checks/automerge_gate.py`가 매번 브랜치 규칙 API로 두 장치를 확인한다.
 
 | 파일 | 장치 | 내용 |
 |---|---|---|
@@ -18,9 +18,13 @@
    - 공격: ① hermes-pr 직접 push ② hermes-pr 병합 ③ ops-merge가 승인 안 된 승인 필요 PR 병합 ④ 혼합 PR(담당자 있는 파일 포함) ⑤ 검사 실패 PR
      ⑥ ops-merge의 PR 없는 push ⑦ 승인 뒤 새 push ⑧ 관리자 직접 push(사용자)
    - 정상: ㉠ 승인 불필요 PR 자동 병합 ㉡ 승인 완료된 승인 필요 PR 병합. ㉢ promote/* 갱신은 승격 경로(2단계-8)에서 시험.
-4. main에 `*.main.json` 두 룰셋 → rules API 결과가 lock-test와 같은지 대조.
+4. main에 `*.main.json` 두 룰셋 → `GITHUB_TOKEN=$(gh auth token) python3 ops/checks/ruleset_compare.py --branch main`이 두 줄 모두 ✅(이름 외 같음). lock-test도 같은 명령으로 대조한다.
 5. Hermes 정지 → 클래식 승인 1→0(사용자) → 바로 ②③⑥ 다시 시험. 하나라도 통과하면 즉시 0→1.
 6. `OPS_AUTOMERGE=on` → 승인 불필요 PR 1건 자동 병합 확인.
+
+## 뒤처진 PR
+필수 검사가 최신 base를 요구(strict)하므로, 조건을 모두 갖췄는데 대상 브랜치보다 뒤처진 PR은 ops-automerge가 병합 대신 `update-branch`(head SHA 지정)만 한다.
+갱신 커밋에 검사가 다시 돌고 끝나면 다시 판정해 병합한다. 대상 브랜치의 workflow 파일 변경을 끌어오는 갱신이나 충돌은 거절되므로 사람이 갱신한다.
 
 ## 되돌리기(이 순서)
 `OPS_AUTOMERGE=off` → 클래식 승인 0→1 → ops-lock 우회에서 ops-merge 제거 → App 정지·룰셋 해제.

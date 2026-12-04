@@ -11,7 +11,9 @@ PR 코드는 받지 않고 PR 정보·파일 목록·check run·브랜치 규칙
   4. 바뀐 파일이 모두 CODEOWNERS 담당자 없는 경로(대상 브랜치의 CODEOWNERS), CODEOWNERS 오류 0건
   5. 대상 브랜치 규칙에 두 장치가 모두 켜져 있음: 코드 소유자 승인·새 push에 승인 취소·필수 검사 출처 고정(ops-main),
      직접 push 차단(ops-lock). 장치가 빠졌으면 병합 0회이고 실행을 실패로 표시한다(사용자에게 알림).
-출력(GITHUB_OUTPUT): merges=<JSON [{pr, sha, base}]>, count=<n>.
+  6. PR이 대상 브랜치 최신을 포함(뒤처지지 않음). 뒤처졌으면 병합 대신 갱신(update-branch, expected_head_sha 지정)만 한다.
+     갱신 커밋에 검사가 다시 돌고, 그 검사가 끝나면 이 판정이 다시 돈다(필수 검사가 최신 base 기준이므로).
+출력(GITHUB_OUTPUT): merges=<JSON [{pr, sha, base, action}]>(action: merge|update), count=<n>.
 환경: GITHUB_TOKEN(읽기), GITHUB_REPOSITORY, OPS_AUTOMERGE, EVENT_NAME, HEAD_BRANCH·HEAD_SHA·HEAD_REPO(workflow_run일 때).
 """
 from __future__ import annotations
@@ -111,42 +113,49 @@ def cost_level(get: Get, repo: str, check_runs: List[Dict[str, Any]]) -> str:
 
 # ---------- PR 하나 ----------
 def judge_pr(get: Get, repo: str, pr: Dict[str, Any], sha: str, app_logins: List[str], mode: str,
-             read_codeowners: Callable[[str], Optional[str]]) -> Tuple[bool, str]:
+             read_codeowners: Callable[[str], Optional[str]]) -> Tuple[Optional[str], str]:
+    """(할 일 merge|update|None, 이유)."""
     base = (pr.get("base") or {}).get("ref", "")
     head = pr.get("head") or {}
     if base not in MODES.get(mode, ()):
-        return False, f"OPS_AUTOMERGE={mode}에서는 {base} 대상 병합 안 함"
+        return None, f"OPS_AUTOMERGE={mode}에서는 {base} 대상 병합 안 함"
     if pr.get("state") != "open" or pr.get("draft"):
-        return False, "열린 PR이 아님"
+        return None, "열린 PR이 아님"
     if (pr.get("user") or {}).get("login") not in app_logins:
-        return False, "AI App이 연 PR이 아님(사람 PR은 CODEOWNERS 승인 뒤 사람이 병합)"
+        return None, "AI App이 연 PR이 아님(사람 PR은 CODEOWNERS 승인 뒤 사람이 병합)"
     if not ng.BRANCH_RE.match(head.get("ref", "")) or (head.get("repo") or {}).get("full_name") != repo:
-        return False, "AI 값 PR 브랜치가 아님"
+        return None, "AI 값 PR 브랜치가 아님"
     if head.get("sha") != sha:
-        return False, "PR head가 더 새 커밋으로 바뀜"
+        return None, "PR head가 더 새 커밋으로 바뀜"
     runs = (get(f"/repos/{repo}/commits/{sha}/check-runs?per_page=100") or {}).get("check_runs") or []
     overall = ng.judge(runs)
     if overall != "passed":
-        return False, f"필수 검사 {overall or '진행 중'}"
+        return None, f"필수 검사 {overall or '진행 중'}"
     level = cost_level(get, repo, runs)
     if level != "pass":
-        return False, f"비용 등급 {level}(통과가 아니면 사람 승인·병합)"
+        return None, f"비용 등급 {level}(통과가 아니면 사람 승인·병합)"
     files = gh_files(get, repo, int(pr["number"]))
     if not files:
-        return False, "바뀐 파일 없음"
+        return None, "바뀐 파일 없음"
     text = read_codeowners(base)
     if text is None:
-        return False, "CODEOWNERS를 읽지 못함"
+        return None, "CODEOWNERS를 읽지 못함"
     try:
         owned = owned_files(files, text)
     except ValueError as e:
-        return False, str(e)
+        return None, str(e)
     if owned:
-        return False, "담당자 있는 파일 포함(승인 필요): " + ", ".join(owned[:5])
+        return None, "담당자 있는 파일 포함(승인 필요): " + ", ".join(owned[:5])
     errs = (get(f"/repos/{repo}/codeowners/errors?ref={urllib.parse.quote(base)}") or {}).get("errors")
     if errs:
-        return False, f"CODEOWNERS 오류 {len(errs)}건"
-    return True, "병합 대상"
+        return None, f"CODEOWNERS 오류 {len(errs)}건"
+    cmp = get(f"/repos/{repo}/compare/{urllib.parse.quote(base)}...{sha}") or {}
+    behind = cmp.get("behind_by")
+    if not isinstance(behind, int):
+        return None, "대상 브랜치와 비교하지 못함"
+    if behind > 0:
+        return "update", f"대상 브랜치보다 {behind}커밋 뒤처짐 → 갱신(검사가 다시 돈 뒤 병합 판정)"
+    return "merge", "병합 대상"
 
 
 def gh_files(get: Get, repo: str, number: int) -> List[str]:
@@ -186,7 +195,7 @@ def _file_via(get: Get, repo: str, path: str, ref: str) -> Optional[str]:
 
 # ---------- 전체 ----------
 def run(env: Dict[str, str], repo: str, get: Get = gh.get, app_logins: Optional[List[str]] = None) -> Tuple[List[Dict[str, Any]], List[str], List[str]]:
-    """(병합 대상, 기록 줄, 장치가 빠진 브랜치)."""
+    """(병합·갱신 대상, 기록 줄, 장치가 빠진 브랜치)."""
     mode = env.get("OPS_AUTOMERGE", "off")
     if mode not in MODES:
         return [], [f"OPS_AUTOMERGE 값 {mode!r}을 모름 → 병합 안 함"], []
@@ -219,10 +228,10 @@ def run(env: Dict[str, str], repo: str, get: Get = gh.get, app_logins: Optional[
         if base in broken:
             log.append(f"PR #{pr.get('number')}: {base} 장치 빠짐 → 병합 안 함")
             continue
-        ok, why = judge_pr(get, repo, pr, sha, logins, mode, read_co)
+        action, why = judge_pr(get, repo, pr, sha, logins, mode, read_co)
         log.append(f"PR #{pr.get('number')}({base}): {why}")
-        if ok:
-            merges.append({"pr": int(pr["number"]), "sha": sha, "base": base})
+        if action:
+            merges.append({"pr": int(pr["number"]), "sha": sha, "base": base, "action": action})
     return merges, log, broken
 
 
