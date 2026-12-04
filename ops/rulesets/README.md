@@ -6,7 +6,7 @@
 | 파일 | 장치 | 내용 |
 |---|---|---|
 | `ops-main.<branch>.json` | 코드 소유자 승인 | PR 필수(승인 0명), 코드 소유자 승인, 새 push에 승인 취소, 필수 검사 `ops-scope`·`ops-check`·`C03 Main PR Gate` 출처 GitHub Actions(15368) 고정, 최신 base 필요(strict). **우회 없음** |
-| `ops-lock.<branch>.json` | 직접 push 차단 | Restrict updates. 우회는 ops-merge App(6041217)과 저장소 관리자(역할 5), **둘 다 PR에서만** |
+| `ops-lock.<branch>.json` | 직접 push 차단 | Restrict updates. 우회는 ops-merge App(6041217), 저장소 관리자(역할 5), 승인자 팀 ops-approvers(팀 20987998, 2단계-7), **모두 PR에서만** |
 | `snapshot-main-20261204.json` | 원복 기준 | 바꾸기 전 main 클래식 보호(승인 1, 새 push에 승인 취소, C03 strict, force push·삭제 금지) |
 
 역할 나눔: 클래식 보호는 C03·strict·force push 금지, 룰셋은 코드 소유자 승인·검사 출처 고정·push 차단.
@@ -26,5 +26,13 @@
 필수 검사가 최신 base를 요구(strict)하므로, 조건을 모두 갖췄는데 대상 브랜치보다 뒤처진 PR은 ops-automerge가 병합 대신 `update-branch`(head SHA 지정)만 한다.
 갱신 커밋에 검사가 다시 돌고 끝나면 다시 판정해 병합한다. 대상 브랜치의 workflow 파일 변경을 끌어오는 갱신이나 충돌은 거절되므로 사람이 갱신한다.
 
+## 승인자 팀(2단계-7 팀 권한)
+승인·병합 권한은 사람이 아니라 팀에 붙는다. 팀을 옮기면 권한이 같이 바뀐다.
+- `.github/CODEOWNERS`: 값 파일 `terraform/surface.auto.tfvars.json`만 관리자 팀과 승인자 팀이 함께 담당한다. 코드·workflow·CODEOWNERS는 관리자 팀만 담당한다.
+- ops-lock 우회에 승인자 팀(PR에서만)이 있어서, 승인자 팀원은 코드 소유자 승인과 검사 3개를 통과한 PR을 병합할 수 있다. 직접 push는 할 수 없다.
+- 요청자 팀(triage)은 승인해도 인정되지 않고, 병합 권한도 없다.
+- 팀 멤버십과 Slack 신원 대응표의 역할이 같은지는 ops-agent의 `bin/check-people.py`로 확인한다.
+
 ## 되돌리기(이 순서)
 `OPS_AUTOMERGE=off` → 클래식 승인 0→1 → ops-lock 우회에서 ops-merge 제거 → App 정지·룰셋 해제.
+승인자 팀 권한만 되돌릴 때: ops-lock 우회에서 ops-approvers 제거 → CODEOWNERS 값 파일 줄 삭제 PR.
