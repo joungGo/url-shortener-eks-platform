@@ -129,7 +129,7 @@ class AutomergeGateTest(unittest.TestCase):
         rules = ag.codeowners_rules(CODEOWNERS)
         self.assertEqual(ag.owners_for(OPEN_FILE, rules), [])
         self.assertEqual(ag.owners_for("ops/requests/x.json", rules), [])
-        self.assertEqual(ag.owners_for(OWNED_FILE, rules), ["@url-shortener-platform/ops-admins"])
+        self.assertTrue(ag.owners_for(OWNED_FILE, rules), "값 파일은 담당자 있음(2단계-7부터 승인자 팀 공동)")
         self.assertEqual(ag.owners_for("ops/surface/prod/owned/x.yaml", rules), ["@url-shortener-platform/ops-admins"])
 
     def test_behind_pr_is_updated_not_merged(self):
@@ -173,6 +173,24 @@ class AutomergeGateTest(unittest.TestCase):
             self.assertEqual(main_rs["bypass_actors"], [], "ops-main은 우회 없음")
             lock = json.loads((c.ROOT / "ops" / "rulesets" / f"ops-lock.{b}.json").read_text(encoding="utf-8"))
             self.assertTrue(all(a["bypass_mode"] == "pull_request" for a in lock["bypass_actors"]), "우회는 PR에서만")
+
+    def test_approver_team_owns_only_value_files(self):
+        """2단계-7: 승인자 팀은 값 파일만 공동 담당. 코드·workflow·CODEOWNERS는 관리자 팀만."""
+        admins, approvers = "@url-shortener-platform/ops-admins", "@url-shortener-platform/ops-approvers"
+        rules = ag.codeowners_rules(CODEOWNERS)
+        with_approvers = [pat for pat, who in rules if approvers in who]
+        self.assertEqual(with_approvers, ["/" + OWNED_FILE])
+        self.assertEqual(ag.owners_for(OWNED_FILE, rules), [admins, approvers])
+        for f in (".github/CODEOWNERS", ".github/workflows/ops-automerge.yml", "ops/checks/automerge_gate.py",
+                  "ops/rulesets/ops-lock.main.json", "ops/catalog.yaml"):
+            self.assertEqual(ag.owners_for(f, rules), [admins], f)
+        self.assertEqual(ag.owned_files([OWNED_FILE, OPEN_FILE], CODEOWNERS), [OWNED_FILE], "값 파일은 자동 병합 안 함")
+
+    def test_lock_bypass_is_admin_merge_app_and_approver_team(self):
+        for b in ("lock-test", "main"):
+            lock = json.loads((c.ROOT / "ops" / "rulesets" / f"ops-lock.{b}.json").read_text(encoding="utf-8"))
+            got = sorted((a["actor_type"], a["actor_id"]) for a in lock["bypass_actors"])
+            self.assertEqual(got, [("Integration", 6041217), ("RepositoryRole", 5), ("Team", 20987998)], b)
 
     def test_main_and_lock_test_rulesets_differ_only_in_branch(self):
         for kind in rc.KINDS:

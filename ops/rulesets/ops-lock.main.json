@@ -12,6 +12,11 @@
       "actor_id": 6041217,
       "actor_type": "Integration",
       "bypass_mode": "pull_request"
+    },
+    {
+      "actor_id": 20987998,
+      "actor_type": "Team",
+      "bypass_mode": "pull_request"
     }
   ],
   "conditions": {
